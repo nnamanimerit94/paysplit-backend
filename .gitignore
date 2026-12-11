@@ -1,0 +1,22 @@
+.venv/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+*.sqlite3
+.vercel/
+.env.remote
+# Personal study materials stay local and separate from the assessment submission.
+/docs/LEARNING_GUIDE.md
+/docs/learning/
+
+# Local orchestration instructions may reference private assessment material.
+/AGENTS.md
+/docs/requirements/
+/Copy of PaySplit*
+/.agents/
+/.codex/
+/.aws/

@@ -1,0 +1,278 @@
+from datetime import UTC, date, datetime, timedelta
+from uuid import UUID, uuid4
+
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.config import Settings
+from app.db import Base
+from app.main import create_app
+from app.models import CollectionAccount, Job, PayCycle, User
+
+SUPABASE_URL = "https://fixture-project.supabase.co"
+ISSUER = f"{SUPABASE_URL}/auth/v1"
+
+
+@pytest.fixture
+def signing_key(monkeypatch):
+    key = ec.generate_private_key(ec.SECP256R1())
+    jwk = jwt.algorithms.ECAlgorithm.to_jwk(key.public_key(), as_dict=True)
+    jwk.update(kid="fixture", use="sig", alg="ES256")
+
+    def jwks(url, timeout):
+        assert url == f"{ISSUER}/.well-known/jwks.json"
+        return httpx.Response(200, json={"keys": [jwk]}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.auth.httpx.get", jwks)
+    return key
+
+
+@pytest.fixture
+def client(signing_key):
+    app = create_app(Settings(
+        database_url="sqlite+pysqlite:///:memory:", supabase_url=SUPABASE_URL, cors_origins=""
+    ))
+    Base.metadata.create_all(app.state.db.engine)
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
+def headers(signing_key):
+    def sign(**overrides):
+        now = datetime.now(UTC)
+        claims = {
+            "sub": str(uuid4()),
+            "session_id": str(uuid4()),
+            "iss": ISSUER,
+            "aud": "authenticated",
+            "role": "authenticated",
+            "iat": now - timedelta(seconds=5),
+            "exp": now + timedelta(minutes=10),
+            **overrides,
+        }
+        token = jwt.encode(claims, signing_key, "ES256", headers={"kid": "fixture"})
+        return {"Authorization": f"Bearer {token}"}
+
+    return sign
+
+
+def test_health_readiness_and_openapi(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/ready").json() == {"status": "ready"}
+    schema = client.get("/openapi.json").json()
+    assert schema["paths"]["/api/v1/me"]["get"]["security"] == [{"HTTPBearer": []}]
+    assert schema["paths"]["/api/v1/split-executions"]["post"]["security"] == [{"HTTPBearer": []}]
+    assert schema["paths"]["/api/v1/webhooks/{provider_name}"]["post"].get("security") is None
+    assert "/api/v1/internal/dispatch" not in schema["paths"]
+    with TestClient(create_app(Settings(database_url="", supabase_url="", cors_origins=""))) as no_db:
+        assert no_db.get("/health").status_code == 200
+        assert no_db.get("/ready").status_code == 503
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"iss": "https://another-project.supabase.co/auth/v1"},
+        {"aud": "another-api"},
+        {"exp": 1},
+        {"role": "service_role"},
+        {"is_anonymous": True},
+        {"sub": "not-a-provider-uuid"},
+    ],
+)
+def test_invalid_claims_are_rejected(client, headers, overrides):
+    response = client.get("/api/v1/me", headers=headers(**overrides))
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_missing_and_invalid_signature_are_rejected(client, headers):
+    assert client.get("/api/v1/me").status_code == 401
+    token = headers()["Authorization"]
+    head, payload, signature = token.split(".")
+    changed = ("A" if signature[0] != "A" else "B") + signature[1:]
+    response = client.get("/api/v1/me", headers={"Authorization": ".".join([head, payload, changed])})
+    assert response.status_code == 401
+
+
+def test_key_service_outage_fails_closed(client, headers, monkeypatch):
+    def unavailable(url, timeout):
+        raise httpx.ConnectTimeout("fixture outage", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.auth.httpx.get", unavailable)
+    response = client.get("/api/v1/me", headers=headers())
+    assert response.status_code == 503
+    assert "fixture outage" not in response.text
+
+
+def test_owned_wallet_lifecycle_and_pagination(client, headers):
+    owner, other = headers(), headers()
+    me = client.get("/api/v1/me", headers=owner)
+    assert me.json()["kyc_status"] == "unverified"
+    assert me.json()["id"] == client.get("/api/v1/me", headers=owner).json()["id"]
+    assert me.json()["id"] != client.get("/api/v1/me", headers=other).json()["id"]
+
+    for name in ("Emergency", "Travel"):
+        response = client.post("/api/v1/wallets", json={"name": name}, headers=owner)
+        assert response.status_code == 201
+    page = client.get("/api/v1/wallets?limit=1", headers=owner).json()
+    item = page["items"][0]
+    next_page = client.get(f"/api/v1/wallets?limit=1&after={page['next_cursor']}", headers=owner).json()
+    assert len(next_page["items"]) == 1
+    assert next_page["items"][0]["id"] != item["id"]
+    path = f"/api/v1/wallets/{item['id']}"
+    assert client.get("/api/v1/wallets", headers=other).json() == {"items": [], "next_cursor": None}
+    assert client.get(path, headers=other).status_code == 404
+    assert client.put(path, json={"name": "Other"}, headers=other).status_code == 404
+    assert client.delete(path, headers=other).status_code == 404
+    assert client.put(path, json={"name": "Holiday"}, headers=owner).json()["name"] == "Holiday"
+    assert client.delete(path, headers=owner).status_code == 204
+    assert client.get(path, headers=owner).status_code == 404
+
+
+def test_rule_validation_and_archive_preserve_destinations(client, headers):
+    owner, other = headers(), headers()
+    body = {"name": "Fixture", "bank_code": "999", "account_number": "0000000012"}
+    response = client.post("/api/v1/beneficiaries", json=body, headers=owner)
+    assert response.status_code == 201
+    beneficiary = response.json()
+    assert beneficiary["account_last_four"] == "0012"
+    assert "account_number" not in beneficiary
+    beneficiary_path = f"/api/v1/beneficiaries/{beneficiary['id']}"
+    assert client.put(beneficiary_path, json={"name": "Changed"}, headers=owner).status_code == 200
+    assert client.get(beneficiary_path, headers=other).status_code == 404
+    assert client.get("/api/v1/beneficiaries", headers=other).json()["items"] == []
+
+    body = {
+        "name": "Share", "kind": "percentage", "percentage_bps": 6000,
+        "beneficiary_id": beneficiary["id"],
+    }
+    assert client.post("/api/v1/split-rules", json=body, headers=other).status_code == 404
+    assert client.post(
+        "/api/v1/split-rules", json={**body, "percentage_bps": 1.5}, headers=owner
+    ).status_code == 422
+    rule = client.post("/api/v1/split-rules", json=body, headers=owner)
+    assert rule.status_code == 201
+    assert client.post("/api/v1/split-rules", json=body, headers=owner).status_code == 409
+    assert client.delete(beneficiary_path, headers=owner).status_code == 409
+    rule_path = f"/api/v1/split-rules/{rule.json()['id']}"
+    assert client.put(rule_path, json=body, headers=owner).status_code == 200
+    assert client.get(rule_path, headers=other).status_code == 404
+    assert client.delete(rule_path, headers=owner).status_code == 204
+    assert client.delete(beneficiary_path, headers=owner).status_code == 204
+    export_path = "/api/v1/me/data-export?section=beneficiaries"
+    exported = client.get(export_path, headers=owner).json()["items"]
+    assert len(exported) == 1
+    assert exported[0]["archived_at"] is not None
+    assert exported[0]["account_last_four"] == "0012"
+    assert "account_number" not in exported[0]
+    assert client.get(export_path, headers=other).json()["items"] == []
+
+
+def test_cycle_configuration_uses_authenticated_user(client, headers):
+    owner, other = headers(), headers()
+    path = "/api/v1/me/pay-cycle"
+    assert client.put(path, json={"payday": 31, "expected_salary_kobo": 60000000}).status_code == 401
+    saved = client.put(path, json={"payday": 31, "expected_salary_kobo": 60000000}, headers=owner)
+    assert saved.status_code == 200
+    assert saved.json() == {
+        "payday": 31, "expected_salary_kobo": 60000000, "timezone": "Africa/Lagos"
+    }
+
+    db = client.app.state.db
+    owner_id = client.get("/api/v1/me", headers=owner).json()["id"]
+    other_id = client.get("/api/v1/me", headers=other).json()["id"]
+    with db.session() as session:
+        assert session.get(User, UUID(owner_id)).expected_salary_kobo == 60000000
+        assert session.get(User, UUID(other_id)).expected_salary_kobo is None
+
+
+def test_material_rule_changes_rearm_an_eligible_cycle(client, headers):
+    owner = headers()
+    user_id = UUID(client.get("/api/v1/me", headers=owner).json()["id"])
+    wallet = client.post("/api/v1/wallets", json={"name": "Savings"}, headers=owner).json()
+    db = client.app.state.db
+    with db.session() as session:
+        session.get(User, user_id).kyc_status = "verified"
+        session.add(CollectionAccount(
+            user_id=user_id, provider="test", provider_account_id="rules-test",
+            account_number="0000000001", account_name="Fixture", bank_name="Fixture",
+            available_kobo=60000000,
+        ))
+        cycle = PayCycle(
+            user_id=user_id, period=date(2026, 12, 1),
+            income_kobo=60000000, expected_salary_kobo=60000000,
+        )
+        session.add(cycle)
+        session.commit()
+        cycle_id = str(cycle.id)
+
+    body = {"name": "Savings", "kind": "fixed", "amount_kobo": 10000, "status": "active", "wallet_id": wallet["id"]}
+    created = client.post("/api/v1/split-rules", json=body, headers=owner)
+    assert created.status_code == 201
+    path = f"/api/v1/split-rules/{created.json()['id']}"
+    assert client.put(path, json={**body, "name": "Emergency"}, headers=owner).status_code == 200
+    with db.session() as session:
+        jobs = session.scalars(select(Job).where(Job.kind == "auto_execute")).all()
+        assert len(jobs) == 1
+        assert jobs[0].payload == {"user_id": str(user_id), "cycle_id": cycle_id}
+
+    assert client.put(path, json={**body, "amount_kobo": 20000}, headers=owner).status_code == 200
+    assert client.delete(path, headers=owner).status_code == 204
+    with db.session() as session:
+        jobs = session.scalars(select(Job).where(Job.kind == "auto_execute")).all()
+        assert len(jobs) == 2
+        assert len({job.reference for job in jobs}) == 2
+
+
+def test_draft_activation_requires_kyc_and_priority_is_ordered(client, headers):
+    owner = headers()
+    high = client.post("/api/v1/wallets", json={"name": "Emergency", "target_kobo": 2000}, headers=owner).json()
+    low = client.post("/api/v1/wallets", json={"name": "Travel"}, headers=owner).json()
+    route = "/api/v1/split-rules"
+    def rule(wallet, priority):
+        return {"name": wallet["name"], "kind": "fixed", "amount_kobo": 200,
+                "wallet_id": wallet["id"], "priority": priority}
+    assert client.post(route, json={**rule(high, 1), "status": "active"}, headers=owner).status_code == 403
+    first = client.post(route, json=rule(low, 10), headers=owner)
+    second = client.post(route, json=rule(high, 1), headers=owner)
+    assert first.status_code == second.status_code == 201
+    assert second.json()["status"] == "draft"
+    page = client.get(f"{route}?limit=1", headers=owner).json()
+    assert page["items"][0]["id"] == second.json()["id"]
+    page = client.get(f"{route}?limit=1&after={page['next_cursor']}", headers=owner).json()
+    assert page["items"][0]["id"] == first.json()["id"]
+
+
+def test_history_downloads_and_receipts_enforce_owner(client, headers):
+    from app.finance import FinanceService
+
+    owner, other = headers(), headers()
+    user = UUID(client.get("/api/v1/me", headers=owner).json()["id"])
+    db = client.app.state.db
+    with db.session.begin() as session:
+        session.add(CollectionAccount(user_id=user, provider="test", provider_account_id="history",
+                                      account_number="0000000044", account_name="Fixture", bank_name="Fixture"))
+    record = FinanceService(db, {}).record_pay_in(
+        provider="test", provider_account_id="history", provider_reference="history-fixture", amount_kobo=2000,
+        currency="NGN", received_at=datetime.now(UTC), fee_kobo=30,
+    )
+    path = f"/api/v1/transactions/{record.id}"
+    assert client.get(path, headers=other).status_code == 404
+    assert client.get(path, headers=owner).json()["fee_kobo"] == 30
+    response = client.get("/api/v1/transactions?kind=salary&q=history", headers=owner)
+    assert [item["reference"] for item in response.json()["items"]] == ["history-fixture"]
+    assert client.get("/api/v1/statement-download", headers=owner).text.count("history-fixture") == 1
+    assert "history-fixture" not in client.get("/api/v1/statement-download", headers=other).text
+    assert client.get(path + "/receipt", headers=owner).content.startswith(b"%PDF-1.4")
+    export = "/api/v1/me/data-export?section=transactions"
+    owner_export = client.get(export, headers=owner)
+    assert owner_export.headers["cache-control"] == "private, no-store"
+    assert owner_export.headers["content-disposition"] == 'attachment; filename="paysplit-transactions.json"'
+    assert any(item["reference"] == "history-fixture" for item in owner_export.json()["items"])
+    assert client.get(export, headers=other).json()["items"] == []

@@ -1,0 +1,16 @@
+.env
+.env.*
+.git/
+.venv/
+.vercel/
+__pycache__/
+.pytest_cache/
+tests/
+docs/LEARNING_GUIDE.md
+docs/learning/
+AGENTS.md
+docs/requirements/
+Copy of PaySplit*
+.agents/
+.codex/
+.aws/
