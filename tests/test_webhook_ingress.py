@@ -56,3 +56,30 @@ def test_paystack_refund_ingress_does_not_persist_customer_data_or_trust_amount(
             event = session.scalars(select(ProviderEvent)).one()
             assert event.provider_reference == "deposit-fixture"
             assert event.payload == {"refund_reference": "refund-fixture"}
+
+
+def test_flutterwave_signed_evidence_is_deduplicated_without_dispatch(monkeypatch):
+    import base64
+
+    secret = "flutterwave-test-secret-" + "fixture-only"
+    monkeypatch.delenv("FLUTTERWAVE_SANDBOX_WEBHOOK_SECRET", raising=False)
+    app = create_app(Settings(database_url="sqlite://"))
+    Base.metadata.create_all(app.state.db.engine)
+    body = b'{"id":"wbk_fixture","type":"charge.completed","data":{"id":"chg_fixture","private":"discarded"}}'
+    signature = base64.b64encode(hmac.digest(secret.encode(), body, "sha256")).decode()
+    headers = {"flutterwave-signature": signature}
+    with TestClient(app) as client:
+        endpoint = "/api/v1/webhooks/flutterwave"
+        assert client.post(endpoint, content=body, headers=headers).status_code == 503
+        monkeypatch.setenv("FLUTTERWAVE_SANDBOX_WEBHOOK_SECRET", secret)
+        assert client.post(endpoint, content=body).status_code == 401
+        assert client.post(endpoint, content=body + b" ", headers=headers).status_code == 401
+        assert client.post(endpoint, content=b"x" * 262145).status_code == 413
+        with app.state.db.session() as session:
+            assert session.scalar(select(ProviderEvent)) is None
+        for _ in range(2):
+            assert client.post(endpoint, content=body, headers=headers).status_code == 200
+        with app.state.db.session() as session:
+            event = session.scalars(select(ProviderEvent)).one()
+            assert (event.provider, event.provider_reference, event.payload) == ("flutterwave", "chg_fixture", {})
+            assert session.scalar(select(Job)) is None

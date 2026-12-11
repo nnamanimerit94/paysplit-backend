@@ -119,7 +119,7 @@ def rearm_auto_cycles(session: Session, user_id: UUID, *, trigger_reference: str
 
 def record_provider_event(
     db: Database, *, provider: str, event_key: str, event_type: str,
-    provider_reference: str, payload: dict,
+    provider_reference: str, payload: dict, enqueue_processing: bool = True,
 ) -> ProviderEvent:
     # Caller verifies signature and passes an allowlisted payload without identity or credentials.
     with db.session.begin() as session:
@@ -130,7 +130,8 @@ def record_provider_event(
         event = session.scalar(select(ProviderEvent).where(
             ProviderEvent.provider == provider, ProviderEvent.event_key == event_key
         ))
-        enqueue_job(session, "provider_event", str(event.id))
+        if enqueue_processing:
+            enqueue_job(session, "provider_event", str(event.id))
         return event
 
 

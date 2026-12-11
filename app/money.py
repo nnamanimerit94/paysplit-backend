@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.auth import get_session, get_user
 from app.finance import FinanceError, execution_receipt_totals, record_provider_event
+from app.flutterwave_webhook import verify_webhook as verify_flutterwave_webhook
 from app.hepaid_collection import provision_hepaid_collection, provision_hepaid_savings
 from app.models import Execution, Journal, KycCheck, Notification, PayCycle, PayIn, TransferIntent, User
 from app.providers import ProviderError
@@ -281,21 +282,28 @@ def provision_savings(wallet_id: UUID, user: CurrentUser, session: DBSession):
 
 @router.post("/webhooks/{provider_name}", status_code=200, tags=["webhooks"])
 async def webhook(provider_name: str, request: Request):
-    if provider_name not in {"paystack", "dojah", "hepaid"}:
+    if provider_name not in {"paystack", "dojah", "hepaid", "flutterwave"}:
         raise HTTPException(404)
     if request.app.state.db is None:
         raise HTTPException(503)
-    try:
-        provider = {"paystack": paystack, "dojah": dojah, "hepaid": hepaid}[provider_name]()
-    except (FinanceError, ProviderError):
-        raise HTTPException(503) from None
+    if provider_name == "flutterwave":
+        secret = os.getenv("FLUTTERWAVE_SANDBOX_WEBHOOK_SECRET", "")
+        if len(secret) < 32:
+            raise HTTPException(503)
+        verify_signature = lambda body, headers: verify_flutterwave_webhook(body, headers, secret)
+    else:
+        try:
+            provider = {"paystack": paystack, "dojah": dojah, "hepaid": hepaid}[provider_name]()
+        except (FinanceError, ProviderError):
+            raise HTTPException(503) from None
+        verify_signature = provider.verify_webhook
     raw = bytearray()
     async for chunk in request.stream():
         if len(raw) + len(chunk) > 262144:
             raise HTTPException(413)
         raw.extend(chunk)
     body = bytes(raw)
-    if not provider.verify_webhook(body, request.headers):
+    if not verify_signature(body, request.headers):
         raise HTTPException(401, "Invalid signature")
     try:
         document = json.loads(body)
@@ -303,6 +311,8 @@ async def webhook(provider_name: str, request: Request):
         raise HTTPException(400, "Invalid JSON") from None
     if not isinstance(document, dict):
         raise HTTPException(400, "Invalid event")
+    if provider_name == "flutterwave":
+        return await _record_flutterwave_evidence(request, document)
     if provider_name == "hepaid":
         kind, event_key = document.get("type"), document.get("id")
         if (document.get("mode") != "Test" or not isinstance(event_key, str)
@@ -371,6 +381,25 @@ async def webhook(provider_name: str, request: Request):
     await run_in_threadpool(
         record_provider_event, request.app.state.db, provider=provider_name, event_key=event_key,
         event_type=kind, provider_reference=reference, payload=payload,
+    )
+    return {"accepted": True}
+
+
+async def _record_flutterwave_evidence(request, document):
+    kind, event_key = document.get("type"), document.get("id")
+    if (not isinstance(kind, str) or not re.fullmatch(r"[a-z_.]{1,80}", kind)
+            or not isinstance(event_key, str) or not re.fullmatch(r"wbk_[A-Za-z0-9_-]{1,120}", event_key)):
+        raise HTTPException(400, "Invalid Flutterwave event")
+    if not kind.startswith(("charge.", "transfer.")):
+        return {"accepted": True}
+    data = document.get("data")
+    reference = data.get("id") if isinstance(data, dict) else None
+    if not isinstance(reference, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", reference):
+        raise HTTPException(400, "Invalid Flutterwave provider reference")
+    # An authenticated notification is evidence. A provider read-back must prove spendable funds.
+    await run_in_threadpool(
+        record_provider_event, request.app.state.db, provider="flutterwave", event_key=event_key,
+        event_type=kind, provider_reference=reference, payload={}, enqueue_processing=False,
     )
     return {"accepted": True}
 
