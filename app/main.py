@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError, TimeoutError as DatabasePoolTimeout
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.admin import router as admin_router
 from app.history import router as history_router
@@ -14,6 +15,57 @@ from app.auth import SupabaseAuth
 from app.config import Settings
 from app.db import Database
 from app.money import router as money_router
+
+
+class ApiRequestBodyLimit:
+    """Bound API mutation bodies before the framework buffers and parses them."""
+
+    limit = 64 * 1024
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path = scope.get("path", "")
+        if (
+            scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}
+            or not path.startswith("/api/v1/")
+            or path.startswith("/api/v1/webhooks/")
+            or path == "/api/v1/internal/dispatch"
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        error = JSONResponse(status_code=413, content={"detail": "Request body too large"})
+        for name, value in scope["headers"]:
+            if name == b"content-length" and value.isdigit():
+                digits = value.lstrip(b"0") or b"0"
+                if len(digits) > len(str(self.limit)) or int(digits) > self.limit:
+                    await error(scope, receive, send)
+                    return
+
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            part = message.get("body", b"")
+            if len(body) + len(part) > self.limit:
+                await error(scope, receive, send)
+                return
+            body.extend(part)
+            if not message.get("more_body", False):
+                break
+
+        async def replay():
+            nonlocal body
+            if body is None:
+                return await receive()
+            message = {"type": "http.request", "body": bytes(body), "more_body": False}
+            body = None
+            return message
+
+        await self.app(scope, replay, send)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -28,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.db.engine.dispose()
 
     app = FastAPI(title="PaySplit API", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(ApiRequestBodyLimit)
     app.state.settings = settings
     app.state.db = Database(settings.database_url) if settings.database_url else None
     app.state.auth = (

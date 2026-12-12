@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import ExitStack
 from datetime import UTC, date, datetime, timedelta
 import os
@@ -12,7 +13,7 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.db import Base
-from app.main import create_app
+from app.main import ApiRequestBodyLimit, create_app
 from app.models import CollectionAccount, Job, PayCycle, SplitRule, User, Wallet
 
 SUPABASE_URL = "https://fixture-project.supabase.co"
@@ -81,6 +82,80 @@ def test_health_readiness_and_openapi(client):
         assert "text/html" in schema["paths"]["/"]["get"]["responses"]["200"]["content"]
         assert no_db.get("/health").status_code == 200
         assert no_db.get("/ready").status_code == 503
+
+
+def test_mutation_body_limit_rejects_before_validation(client, headers):
+    result = client.post("/api/v1/wallets", headers=headers(), json={"name": " " * ApiRequestBodyLimit.limit})
+    assert result.status_code == 413
+    assert result.json() == {"detail": "Request body too large"}
+
+
+def test_mutation_body_limit_counts_stream_chunks_without_content_length():
+    limit = ApiRequestBodyLimit.limit
+    messages = iter((
+        {"type": "http.request", "body": b" " * limit, "more_body": True},
+        {"type": "http.request", "body": b" ", "more_body": False},
+    ))
+    responses = []
+
+    async def endpoint(*_args):
+        pytest.fail("oversized body reached the application")
+
+    async def receive():
+        return next(messages)
+
+    async def send(message):
+        responses.append(message)
+
+    asyncio.run(ApiRequestBodyLimit(endpoint)(
+        {"type": "http", "method": "POST", "path": "/api/v1/wallets", "headers": []},
+        receive, send,
+    ))
+    assert responses[0]["status"] == 413
+
+
+def test_mutation_body_limit_preserves_valid_body_across_stream_chunks():
+    first = b'{"name":"Savings"'
+    last = b"}" + b" " * (ApiRequestBodyLimit.limit - len(first) - 1)
+    messages = iter((
+        {"type": "http.request", "body": first, "more_body": True},
+        {"type": "http.request", "body": last, "more_body": False},
+    ))
+
+    async def receive():
+        return next(messages)
+
+    async def endpoint(_scope, receive_body, _send):
+        assert await receive_body() == {
+            "type": "http.request", "body": first + last, "more_body": False,
+        }
+
+    async def send(_message):
+        pytest.fail("valid body was rejected before reaching the application")
+
+    asyncio.run(ApiRequestBodyLimit(endpoint)(
+        {"type": "http", "method": "POST", "path": "/api/v1/wallets", "headers": []},
+        receive, send,
+    ))
+
+
+def test_body_limit_preserves_bodyless_kyc_start(client, headers, monkeypatch):
+    from app.prembly import Prembly
+
+    subject = str(uuid4())
+    monkeypatch.setenv("KYC_PROVIDER", "prembly")
+    monkeypatch.setenv("PREMBLY_TEST_AUTH_SUBJECTS", subject)
+    monkeypatch.setenv("PREMBLY_SECRET_KEY", "test_sk_fixture")
+    monkeypatch.setenv("PREMBLY_TEST_BVN", "00000000000")
+
+    def verify(_self, kind, number):
+        assert kind == "bvn" and number == "00000000000"
+        return "identity-fixture", "liveness-fixture"
+
+    monkeypatch.setattr(Prembly, "verify", verify)
+    response = client.post("/api/v1/kyc?identity_kind=bvn", headers=headers(sub=subject))
+    assert response.status_code == 202
+    assert response.json() == {"provider": "prembly", "status": "verified"}
 
 
 @pytest.mark.parametrize(
@@ -167,6 +242,8 @@ def test_rule_validation_and_archive_preserve_destinations(client, headers):
     assert beneficiary["account_last_four"] == "0012"
     assert "account_number" not in beneficiary
     beneficiary_path = f"/api/v1/beneficiaries/{beneficiary['id']}"
+    detail = client.get(beneficiary_path, headers=owner).json()
+    assert detail["created_at"] and detail["split_rule_id"] is None
     assert client.put(beneficiary_path, json={"name": "Changed"}, headers=owner).status_code == 200
     assert client.get(beneficiary_path, headers=other).status_code == 404
     assert client.put(beneficiary_path, json={"name": "Other"}, headers=other).status_code == 404
@@ -183,12 +260,14 @@ def test_rule_validation_and_archive_preserve_destinations(client, headers):
     ).status_code == 422
     rule = client.post("/api/v1/split-rules", json=body, headers=owner)
     assert rule.status_code == 201
+    assert client.get(beneficiary_path, headers=owner).json()["split_rule_id"] == rule.json()["id"]
     assert client.post("/api/v1/split-rules", json=body, headers=owner).status_code == 409
     assert client.delete(beneficiary_path, headers=owner).status_code == 409
     rule_path = f"/api/v1/split-rules/{rule.json()['id']}"
     assert client.put(rule_path, json=body, headers=owner).status_code == 200
     assert client.get(rule_path, headers=other).status_code == 404
     assert client.delete(rule_path, headers=owner).status_code == 204
+    assert client.get(beneficiary_path, headers=owner).json()["split_rule_id"] is None
     assert client.delete(beneficiary_path, headers=owner).status_code == 204
     export_path = "/api/v1/me/data-export?section=beneficiaries"
     exported = client.get(export_path, headers=owner).json()["items"]

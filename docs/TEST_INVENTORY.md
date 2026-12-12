@@ -53,98 +53,126 @@ Implementation imports `app.config`, `app.db`, `app.main`, `app.models`.
 
 Module fixtures `signing_key`, `client`, `headers`.
 
-### [test_health_readiness_and_openapi](../tests/test_api.py#L66)
+### [test_health_readiness_and_openapi](../tests/test_api.py#L67)
 
 - Inputs and fixtures `client`.
 - Operations `Settings`, `TestClient`, `client.get`, `client.get('/health').json`, `client.get('/openapi.json').json`, `client.get('/ready').json`, `create_app`, `index.headers['content-type'].startswith`, `no_db.get`, `schema['paths']['/api/v1/webhooks/{provider_name}']['post'].get`.
 - Expected checks `client.get('/health').json() == {'status': 'ok'}` · `client.get('/ready').json() == {'status': 'ready'}` · `schema['paths']['/api/v1/me']['get']['security'] == [{'HTTPBearer': []}]` · `schema['paths']['/api/v1/split-executions']['post']['security'] == [{'HTTPBearer': []}]` · `schema['paths']['/api/v1/webhooks/{provider_name}']['post'].get('security') is None` · `'/api/v1/internal/dispatch' not in schema['paths']` · `index.status_code == 200` · `index.headers['content-type'].startswith('text/html')` · `'<h1>PaySplit API</h1>' in index.text` · `'text/html' in schema['paths']['/']['get']['responses']['200']['content']` · `no_db.get('/health').status_code == 200` · `no_db.get('/ready').status_code == 503` · `f'href="{path}"' in index.text`.
 - Observed `test_health_readiness_and_openapi` passed.
 
-### [test_invalid_claims_are_rejected](../tests/test_api.py#L97)
+### [test_mutation_body_limit_rejects_before_validation](../tests/test_api.py#L87)
+
+- Inputs and fixtures `client`, `headers`.
+- Operations `client.post`, `headers`, `result.json`.
+- Expected checks `result.status_code == 413` · `result.json() == {'detail': 'Request body too large'}`.
+- Observed `test_mutation_body_limit_rejects_before_validation` passed.
+
+### [test_mutation_body_limit_counts_stream_chunks_without_content_length](../tests/test_api.py#L93)
+
+- Inputs and fixtures set up in the test body.
+- Operations `ApiRequestBodyLimit`, `asyncio.run`, `iter`, `next`, `pytest.fail`, `responses.append`.
+- Expected checks `responses[0]['status'] == 413`.
+- Observed `test_mutation_body_limit_counts_stream_chunks_without_content_length` passed.
+
+### [test_mutation_body_limit_preserves_valid_body_across_stream_chunks](../tests/test_api.py#L117)
+
+- Inputs and fixtures set up in the test body.
+- Operations `ApiRequestBodyLimit`, `asyncio.run`, `iter`, `len`, `next`, `pytest.fail`, `receive_body`.
+- Expected checks `await receive_body() == {'type': 'http.request', 'body': first + last, 'more_body': False}`.
+- Observed `test_mutation_body_limit_preserves_valid_body_across_stream_chunks` passed.
+
+### [test_body_limit_preserves_bodyless_kyc_start](../tests/test_api.py#L142)
+
+- Inputs and fixtures `client`, `headers`, `monkeypatch`.
+- Operations `client.post`, `headers`, `monkeypatch.setattr`, `monkeypatch.setenv`, `response.json`, `str`, `uuid4`.
+- Expected checks `response.status_code == 202` · `response.json() == {'provider': 'prembly', 'status': 'verified'}` · `kind == 'bvn' and number == '00000000000'`.
+- Observed `test_body_limit_preserves_bodyless_kyc_start` passed.
+
+### [test_invalid_claims_are_rejected](../tests/test_api.py#L172)
 
 - Inputs and fixtures `client`, `headers`, `overrides`.
 - Operations `client.get`, `headers`, `pytest.mark.parametrize`.
 - Expected checks `response.status_code == 401` · `response.headers['WWW-Authenticate'] == 'Bearer'`.
 - Observed `test_invalid_claims_are_rejected[overrides0]` passed, `test_invalid_claims_are_rejected[overrides1]` passed, `test_invalid_claims_are_rejected[overrides2]` passed, `test_invalid_claims_are_rejected[overrides3]` passed, `test_invalid_claims_are_rejected[overrides4]` passed, `test_invalid_claims_are_rejected[overrides5]` passed.
 
-### [test_missing_and_invalid_signature_are_rejected](../tests/test_api.py#L103)
+### [test_missing_and_invalid_signature_are_rejected](../tests/test_api.py#L178)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `'.'.join`, `client.get`, `headers`, `token.split`.
 - Expected checks `client.get('/api/v1/me').status_code == 401` · `response.status_code == 401`.
 - Observed `test_missing_and_invalid_signature_are_rejected` passed.
 
-### [test_invalid_jwt_headers_reject_without_disclosing_token](../tests/test_api.py#L113)
+### [test_invalid_jwt_headers_reject_without_disclosing_token](../tests/test_api.py#L188)
 
 - Inputs and fixtures `client`, `signing_key`, `token_kind`.
 - Operations `client.get`, `jwt.encode`, `pytest.mark.parametrize`.
 - Expected checks `response.status_code == 401` · `response.headers['WWW-Authenticate'] == 'Bearer'` · `token not in response.text`.
 - Observed `test_invalid_jwt_headers_reject_without_disclosing_token[malformed]` passed, `test_invalid_jwt_headers_reject_without_disclosing_token[unknown_key]` passed, `test_invalid_jwt_headers_reject_without_disclosing_token[unsupported_algorithm]` passed.
 
-### [test_key_service_outage_fails_closed](../tests/test_api.py#L126)
+### [test_key_service_outage_fails_closed](../tests/test_api.py#L201)
 
 - Inputs and fixtures `client`, `headers`, `monkeypatch`.
 - Operations `client.get`, `headers`, `httpx.ConnectTimeout`, `httpx.Request`, `monkeypatch.setattr`.
 - Expected checks `response.status_code == 503` · `'fixture outage' not in response.text`.
 - Observed `test_key_service_outage_fails_closed` passed.
 
-### [test_owned_wallet_lifecycle_and_pagination](../tests/test_api.py#L136)
+### [test_owned_wallet_lifecycle_and_pagination](../tests/test_api.py#L211)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `client.delete`, `client.get`, `client.get('/api/v1/me', headers=other).json`, `client.get('/api/v1/me', headers=owner).json`, `client.get('/api/v1/wallets', headers=other).json`, `client.get('/api/v1/wallets?limit=1', headers=owner).json`, `client.get(f"/api/v1/wallets?limit=1&after={page['next_cursor']}", headers=owner).json`, `client.post`, `client.put`, `client.put(path, json={'name': 'Holiday'}, headers=owner).json`, `headers`, `len`, `me.json`.
 - Expected checks `me.json()['kyc_status'] == 'unverified'` · `me.json()['id'] == client.get('/api/v1/me', headers=owner).json()['id']` · `me.json()['id'] != client.get('/api/v1/me', headers=other).json()['id']` · `len(next_page['items']) == 1` · `next_page['items'][0]['id'] != item['id']` · `client.get('/api/v1/wallets', headers=other).json() == {'items': [], 'next_cursor': None}` · `client.get(path, headers=other).status_code == 404` · `client.put(path, json={'name': 'Other'}, headers=other).status_code == 404` · `client.delete(path, headers=other).status_code == 404` · `client.put(path, json={'name': 'Holiday'}, headers=owner).json()['name'] == 'Holiday'` · `client.delete(path, headers=owner).status_code == 204` · `client.get(path, headers=owner).status_code == 404` · `response.status_code == 201`.
 - Observed `test_owned_wallet_lifecycle_and_pagination` passed.
 
-### [test_rule_validation_and_archive_preserve_destinations](../tests/test_api.py#L161)
+### [test_rule_validation_and_archive_preserve_destinations](../tests/test_api.py#L236)
 
 - Inputs and fixtures `client`, `headers`.
-- Operations `client.delete`, `client.get`, `client.get('/api/v1/beneficiaries', headers=other).json`, `client.get(export_path, headers=other).json`, `client.get(export_path, headers=owner).json`, `client.post`, `client.put`, `headers`, `len`, `response.json`, `rule.json`.
-- Expected checks `response.status_code == 201` · `beneficiary['account_last_four'] == '0012'` · `'account_number' not in beneficiary` · `client.put(beneficiary_path, json={'name': 'Changed'}, headers=owner).status_code == 200` · `client.get(beneficiary_path, headers=other).status_code == 404` · `client.put(beneficiary_path, json={'name': 'Other'}, headers=other).status_code == 404` · `client.delete(beneficiary_path, headers=other).status_code == 404` · `client.get('/api/v1/beneficiaries', headers=other).json()['items'] == []` · `client.post('/api/v1/split-rules', json=body, headers=other).status_code == 404` · `client.post('/api/v1/split-rules', json={**body, 'percentage_bps': 1.5}, headers=owner).status_code == 422` · `rule.status_code == 201` · `client.post('/api/v1/split-rules', json=body, headers=owner).status_code == 409` · `client.delete(beneficiary_path, headers=owner).status_code == 409` · `client.put(rule_path, json=body, headers=owner).status_code == 200` · `client.get(rule_path, headers=other).status_code == 404` · `client.delete(rule_path, headers=owner).status_code == 204` · `client.delete(beneficiary_path, headers=owner).status_code == 204` · `len(exported) == 1` · `exported[0]['archived_at'] is not None` · `exported[0]['account_last_four'] == '0012'` · `'account_number' not in exported[0]` · `client.get(export_path, headers=other).json()['items'] == []`.
+- Operations `client.delete`, `client.get`, `client.get('/api/v1/beneficiaries', headers=other).json`, `client.get(beneficiary_path, headers=owner).json`, `client.get(export_path, headers=other).json`, `client.get(export_path, headers=owner).json`, `client.post`, `client.put`, `headers`, `len`, `response.json`, `rule.json`.
+- Expected checks `response.status_code == 201` · `beneficiary['account_last_four'] == '0012'` · `'account_number' not in beneficiary` · `detail['created_at'] and detail['split_rule_id'] is None` · `client.put(beneficiary_path, json={'name': 'Changed'}, headers=owner).status_code == 200` · `client.get(beneficiary_path, headers=other).status_code == 404` · `client.put(beneficiary_path, json={'name': 'Other'}, headers=other).status_code == 404` · `client.delete(beneficiary_path, headers=other).status_code == 404` · `client.get('/api/v1/beneficiaries', headers=other).json()['items'] == []` · `client.post('/api/v1/split-rules', json=body, headers=other).status_code == 404` · `client.post('/api/v1/split-rules', json={**body, 'percentage_bps': 1.5}, headers=owner).status_code == 422` · `rule.status_code == 201` · `client.get(beneficiary_path, headers=owner).json()['split_rule_id'] == rule.json()['id']` · `client.post('/api/v1/split-rules', json=body, headers=owner).status_code == 409` · `client.delete(beneficiary_path, headers=owner).status_code == 409` · `client.put(rule_path, json=body, headers=owner).status_code == 200` · `client.get(rule_path, headers=other).status_code == 404` · `client.delete(rule_path, headers=owner).status_code == 204` · `client.get(beneficiary_path, headers=owner).json()['split_rule_id'] is None` · `client.delete(beneficiary_path, headers=owner).status_code == 204` · `len(exported) == 1` · `exported[0]['archived_at'] is not None` · `exported[0]['account_last_four'] == '0012'` · `'account_number' not in exported[0]` · `client.get(export_path, headers=other).json()['items'] == []`.
 - Observed `test_rule_validation_and_archive_preserve_destinations` passed.
 
-### [test_cycle_configuration_uses_authenticated_user](../tests/test_api.py#L202)
+### [test_cycle_configuration_uses_authenticated_user](../tests/test_api.py#L281)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `UUID`, `client.get`, `client.get('/api/v1/me', headers=other).json`, `client.get('/api/v1/me', headers=owner).json`, `client.put`, `db.session`, `headers`, `saved.json`, `session.get`.
 - Expected checks `client.put(path, json={'payday': 31, 'expected_salary_kobo': 60000000}).status_code == 401` · `saved.status_code == 200` · `saved.json() == {'payday': 31, 'expected_salary_kobo': 60000000, 'timezone': 'Africa/Lagos'}` · `session.get(User, UUID(owner_id)).expected_salary_kobo == 60000000` · `session.get(User, UUID(other_id)).expected_salary_kobo is None`.
 - Observed `test_cycle_configuration_uses_authenticated_user` passed.
 
-### [test_material_rule_changes_rearm_an_eligible_cycle](../tests/test_api.py#L220)
+### [test_material_rule_changes_rearm_an_eligible_cycle](../tests/test_api.py#L299)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `CollectionAccount`, `PayCycle`, `UUID`, `client.delete`, `client.get`, `client.get('/api/v1/me', headers=owner).json`, `client.post`, `client.post('/api/v1/wallets', json={'name': 'Savings'}, headers=owner).json`, `client.put`, `created.json`, `date`, `db.session`, `headers`, `len`, `select`, `select(Job).where`, `session.add`, `session.commit`, `session.get`, `session.scalars`, `session.scalars(select(Job).where(Job.kind == 'auto_execute')).all`, `str`.
 - Expected checks `created.status_code == 201` · `client.put(path, json={**body, 'name': 'Emergency'}, headers=owner).status_code == 200` · `client.put(path, json={**body, 'amount_kobo': 20000}, headers=owner).status_code == 200` · `client.delete(path, headers=owner).status_code == 204` · `len(jobs) == 1` · `jobs[0].payload == {'user_id': str(user_id), 'cycle_id': cycle_id}` · `len(jobs) == 2` · `len({job.reference for job in jobs}) == 2`.
 - Observed `test_material_rule_changes_rearm_an_eligible_cycle` passed.
 
-### [test_draft_activation_requires_kyc_and_priority_is_ordered](../tests/test_api.py#L258)
+### [test_draft_activation_requires_kyc_and_priority_is_ordered](../tests/test_api.py#L337)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `client.get`, `client.get(f"{route}?limit=1&after={page['next_cursor']}", headers=owner).json`, `client.get(f'{route}?limit=1', headers=owner).json`, `client.post`, `client.post('/api/v1/wallets', json={'name': 'Emergency', 'target_kobo': 2000}, headers=owner).json`, `client.post('/api/v1/wallets', json={'name': 'Travel'}, headers=owner).json`, `first.json`, `headers`, `rule`, `second.json`.
 - Expected checks `client.post(route, json={**rule(high, 1), 'status': 'active'}, headers=owner).status_code == 403` · `first.status_code == second.status_code == 201` · `second.json()['status'] == 'draft'` · `page['items'][0]['id'] == second.json()['id']` · `page['items'][0]['id'] == first.json()['id']`.
 - Observed `test_draft_activation_requires_kyc_and_priority_is_ordered` passed.
 
-### [test_history_downloads_and_receipts_enforce_owner](../tests/test_api.py#L277)
+### [test_history_downloads_and_receipts_enforce_owner](../tests/test_api.py#L356)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `CollectionAccount`, `FinanceService`, `FinanceService(db, {}).record_pay_in`, `UUID`, `any`, `client.get`, `client.get('/api/v1/me', headers=owner).json`, `client.get('/api/v1/statement-download', headers=owner).text.count`, `client.get(export, headers=other).json`, `client.get(path + '/receipt', headers=owner).content.startswith`, `client.get(path, headers=owner).json`, `datetime.now`, `db.session.begin`, `headers`, `owner_export.json`, `response.json`, `session.add`.
 - Expected checks `client.get(path, headers=other).status_code == 404` · `client.get(path, headers=owner).json()['fee_kobo'] == 30` · `[item['reference'] for item in response.json()['items']] == ['history-fixture']` · `client.get('/api/v1/statement-download', headers=owner).text.count('history-fixture') == 1` · `'history-fixture' not in client.get('/api/v1/statement-download', headers=other).text` · `client.get(path + '/receipt', headers=owner).content.startswith(b'%PDF-1.4')` · `client.get(path + '/receipt', headers=other).status_code == 404` · `owner_export.headers['cache-control'] == 'private, no-store'` · `owner_export.headers['content-disposition'] == 'attachment; filename="paysplit-transactions.json"'` · `any((item['reference'] == 'history-fixture' for item in owner_export.json()['items']))` · `client.get(export, headers=other).json()['items'] == []`.
 - Observed `test_history_downloads_and_receipts_enforce_owner` passed.
 
-### [test_manual_split_requires_owner_confirmation_and_replays_same_execution](../tests/test_api.py#L307)
+### [test_manual_split_requires_owner_confirmation_and_replays_same_execution](../tests/test_api.py#L386)
 
 - Inputs and fixtures `client`, `headers`, `monkeypatch`.
 - Operations `CollectionAccount`, `FinanceService`, `FinanceService(db, {}).record_pay_in`, `SplitRule`, `UUID`, `Wallet`, `client.get`, `client.get('/api/v1/me', headers=owner).json`, `client.post`, `client.post(path, headers=owner, json=data).json`, `datetime.now`, `db.session.begin`, `headers`, `monkeypatch.setenv`, `preview.json`, `response.json`, `session.add`, `session.add_all`, `session.flush`, `session.get`, `stale.json`, `str`.
 - Expected checks `client.post(path, headers=owner, json=data).status_code == 422` · `preview.status_code == 200` · `client.post(path, headers=other, json=data).status_code == 404` · `stale.status_code == 409` · `stale.json()['detail']['code'] == 'split_preview_stale'` · `response.status_code == 202` · `client.post(path, headers=owner, json=data).json()['id'] == execution` · `client.get(f'{path}/{execution}', headers=other).status_code == 404` · `client.get(f'/api/v1/receipts/{execution}', headers=other).status_code == 404`.
 - Observed `test_manual_split_requires_owner_confirmation_and_replays_same_execution` passed.
 
-### [test_postgres_api_pool_saturation_recovers_after_release](../tests/test_api.py#L350)
+### [test_postgres_api_pool_saturation_recovers_after_release](../tests/test_api.py#L429)
 
 - Inputs and fixtures `signing_key`, `headers`.
 - Operations `ExitStack`, `Settings`, `TestClient`, `app.state.db.engine.connect`, `checked_out.enter_context`, `client.get`, `create_app`, `headers`, `os.getenv`, `os.getenv('TEST_DATABASE_URL', '').startswith`, `overloaded.json`, `pytest.mark.skipif`, `range`.
 - Expected checks `client.get('/api/v1/me', headers=auth).status_code == 200` · `client.get('/ready').status_code == 200` · `client.get('/api/v1/me', headers=auth).status_code == 200` · `client.get('/api/v1/balances', headers=auth).status_code == 200` · `client.get('/api/v1/dashboard', headers=auth).status_code == 200` · `overloaded.status_code == 503` · `overloaded.json() == {'detail': 'Database temporarily busy'}`.
 - Observed `test_postgres_api_pool_saturation_recovers_after_release` passed.
 
-### [test_hosted_dispatch_probe_leaves_held_work_and_recovers_missed_tick](../tests/test_api.py#L368)
+### [test_hosted_dispatch_probe_leaves_held_work_and_recovers_missed_tick](../tests/test_api.py#L447)
 
 - Inputs and fixtures `client`, `monkeypatch`.
 - Operations `Job`, `client.post`, `client.post(url, headers=headers).json`, `datetime.now`, `db.session`, `db.session.begin`, `monkeypatch.setenv`, `session.add_all`, `session.flush`, `session.get`, `timedelta`.

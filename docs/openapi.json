@@ -580,7 +580,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BeneficiaryView"
+                  "$ref": "#/components/schemas/BeneficiaryDetail"
                 }
               }
             }
@@ -2904,6 +2904,95 @@
   },
   "components": {
     "schemas": {
+      "BeneficiaryDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "bank_code": {
+            "type": "string",
+            "title": "Bank Code"
+          },
+          "account_last_four": {
+            "type": "string",
+            "title": "Account Last Four"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "narration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "split_rule_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split Rule Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "bank_code",
+          "account_last_four",
+          "category",
+          "bank_name",
+          "account_name",
+          "narration",
+          "created_at",
+          "split_rule_id"
+        ],
+        "title": "BeneficiaryDetail"
+      },
       "BeneficiaryInput": {
         "properties": {
           "name": {

@@ -108,6 +108,11 @@ class BeneficiaryView(BaseModel):
         )
 
 
+class BeneficiaryDetail(BeneficiaryView):
+    created_at: datetime
+    split_rule_id: UUID | None
+
+
 class SplitRuleInput(Input):
     name: Name
     kind: Literal["fixed", "percentage"]
@@ -310,9 +315,17 @@ def list_beneficiaries(
     return {"items": [BeneficiaryView.from_record(row) for row in rows], "next_cursor": next_cursor}
 
 
-@router.get("/beneficiaries/{item_id}", response_model=BeneficiaryView, tags=["beneficiaries"])
+@router.get("/beneficiaries/{item_id}", response_model=BeneficiaryDetail, tags=["beneficiaries"])
 def read_beneficiary(item_id: UUID, user: CurrentUser, session: DB):
-    return BeneficiaryView.from_record(_owned(session, Beneficiary, user, item_id))
+    beneficiary = _owned(session, Beneficiary, user, item_id)
+    rule_id = session.scalar(select(SplitRule.id).where(
+        SplitRule.user_id == user.id, SplitRule.beneficiary_id == beneficiary.id, SplitRule.archived_at.is_(None),
+    ).limit(1))
+    return BeneficiaryDetail(
+        **BeneficiaryView.from_record(beneficiary).model_dump(),
+        created_at=beneficiary.created_at,
+        split_rule_id=rule_id,
+    )
 
 
 @router.put("/beneficiaries/{item_id}", response_model=BeneficiaryView, tags=["beneficiaries"])

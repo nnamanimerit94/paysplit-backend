@@ -29,7 +29,7 @@ Record the actual base URL, commit SHA, timestamp in Africa/Lagos, completed ste
 
 ## Verified fallback walkthrough
 
-Use the final 3:44 local evidence cut. It has synthetic narration. Replace the voice track if the assessment requires candidate narration. Keep credentials, tokens, identity numbers and full account references outside the recording.
+Use the final 3:53 local evidence cut. It has synthetic narration. Replace the voice track if the assessment requires candidate narration. Keep credentials, tokens, identity numbers and full account references outside the recording.
 
 | Time | Show |
 | --- | --- |
@@ -43,7 +43,7 @@ Use the [readiness evidence](progress.md) when updating the script. Show a succe
 
 ## Final submission checklist
 
-- [ ] Confirm the reviewer can access the [repository](https://github.com/nnamanimerit94/paysplit-backend) and identify release `a05622ac`.
+- [ ] Confirm the reviewer can access the [repository](https://github.com/nnamanimerit94/paysplit-backend) and identify release `ca6ed61`.
 - [ ] Open the [live API](https://paysplit-backend-three.vercel.app), then check the links to Swagger, health and readiness. Include the [OpenAPI download](https://paysplit-backend-three.vercel.app/openapi.json) and [API examples](api-examples.md).
 - [ ] Include the [tool-choice writeup](tool-choices.md), [requirements matrix](requirements-matrix.md) and [security report](SECURITY_TEST_REPORT.md).
 - [ ] Watch the full 3–5-minute narrated video. Verify audible narration, readable evidence and reviewer access to the final file. The prepared evidence cut uses synthetic narration. Confirm the assessment's voice requirement before upload.

@@ -77,3 +77,5 @@ curl --fail-with-body "$API_BASE/api/v1/admin/users/$USER_ID" \
 ```
 
 The user detail's `verification` object reports available stage evidence. An aggregate verified status can coexist with an unavailable stage if the selected provider does not expose that evidence to this application.
+
+For the final candidate, use `GET /api/v1/beneficiaries/{id}` for masked detail, creation time and an optional `split_rule_id`. Use `GET /api/v1/transactions?destination=<beneficiary-id>` for matching transaction history. API mutation request bodies in the candidate are capped at 64 KiB. The provider webhook limit is separate.

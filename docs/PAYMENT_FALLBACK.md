@@ -115,3 +115,7 @@ The current Squad documentation and sandbox homepage returned HTTP 200. Squad's 
 ### Final Squad disposition
 
 The reviewed Squad dynamic virtual account documentation describes temporary, transaction-specific accounts and sandbox merchant profiling. This path does not establish a persistent dedicated salary collection account for the assessment. The sandbox payment simulator is documented, but entitlement, balance settlement and a salary-funded payout were never observed for this candidate. Close the investigation without requesting profiling or implementing speculative routing. Retain HePaid as primary and Flutterwave as evidence-only fallback. [Squad API documentation](https://docs.squadco.com/)
+
+### Final Paystack read-only recheck
+
+The candidate reported Starter Business, incomplete activation, Test Mode and no DVA menu. The documented parameter-free authenticated GET for available DVA providers returned HTTP 403, status false, code `feature_unavailable`, type `api_error` and the message “Dedicated NUBAN is not available for your business.” It listed no providers, including `test-bank`. Historical DVA reads and the incomplete create probe retained the same status, code and message. The historical evidence does not record the response type. This is a merchant entitlement blocker. Whether activation alone is sufficient remains unverified. No provider write was sent during the recheck. [Paystack available-providers API](https://paystack.com/docs/api/dedicated-virtual-account/)
