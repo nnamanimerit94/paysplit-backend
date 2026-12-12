@@ -29,7 +29,7 @@ Record the actual base URL, commit SHA, timestamp in Africa/Lagos, completed ste
 
 ## Verified fallback walkthrough
 
-Use the current 3:54 captioned local draft as an evidence aid. Prepare a candidate-narrated final cut. Keep credentials, tokens, identity numbers and full account references outside the recording.
+Use the final 3:44 local evidence cut. It has synthetic narration. Replace the voice track if the assessment requires candidate narration. Keep credentials, tokens, identity numbers and full account references outside the recording.
 
 | Time | Show |
 | --- | --- |
@@ -37,6 +37,15 @@ Use the current 3:54 captioned local draft as an evidence aid. Prepare a candida
 | 0:45–1:20 | Genuine protected reads, customer admin denial and verified Prembly sandbox KYC. |
 | 1:20–2:10 | Integer-kobo example and PostgreSQL protections backed by local regression. |
 | 2:10–3:20 | The HePaid Test account attempt and the separate Flutterwave evidence. Label the 422 and unmatched balance explicitly. |
-| 3:20–4:00 | Signed inbox design, negative verification, isolated transactional inbox confirmation and unresolved hosted scheduler and salary funding. |
+| 3:20–4:00 | Signed inbox design, negative verification, isolated transactional inbox confirmation and verified direct dispatcher isolation, pending GitHub scheduled wake-up and blocked salary funding. |
 
 Use the [readiness evidence](progress.md) when updating the script. Show a successful deposit or payout only if it has been independently verified.
+
+## Final submission checklist
+
+- [ ] Confirm the reviewer can access the [repository](https://github.com/nnamanimerit94/paysplit-backend) and identify release `a05622ac`.
+- [ ] Open the [live API](https://paysplit-backend-three.vercel.app), then check the links to Swagger, health and readiness. Include the [OpenAPI download](https://paysplit-backend-three.vercel.app/openapi.json) and [API examples](api-examples.md).
+- [ ] Include the [tool-choice writeup](tool-choices.md), [requirements matrix](requirements-matrix.md) and [security report](SECURITY_TEST_REPORT.md).
+- [ ] Watch the full 3–5-minute narrated video. Verify audible narration, readable evidence and reviewer access to the final file. The prepared evidence cut uses synthetic narration. Confirm the assessment's voice requirement before upload.
+- [ ] Show the successful password recovery evidence. Keep hosted scheduled wake-up, signed provider delivery and salary-funded settlement labeled as pending or blocked. Show confirmed isolated application mail delivery separately.
+- [ ] Check that the video and submission exclude tokens, recovery URLs, test credentials, private notes and personal identity data. Verify the submission receipt before December 12, 2026 at 13:19 WAT.

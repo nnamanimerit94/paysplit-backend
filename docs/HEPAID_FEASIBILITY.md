@@ -1,6 +1,6 @@
 # Organizer-supplied provider feasibility
 
-**External access blocker.** The candidate reported that the HePaid Test Console declined independent registration because self-signup is closed. The organizer console is unavailable to the candidate. The implementation and privately supplied configuration stay available if access is granted. Active work moved to the [Flutterwave v4 fallback](PAYMENT_FALLBACK.md).
+**External access blocker.** The candidate reported that the HePaid Test Console declined independent registration because self-signup is closed. The organizer console is unavailable to the candidate. The implementation and privately supplied configuration stay available if access is granted. The [Flutterwave v4 fallback](PAYMENT_FALLBACK.md) remains available as an evidence-only integration.
 
 HePaid takes priority over Paystack and Flutterwave. The assessment reports a supplied test secret. The official developer site, endpoint index and OpenAPI spec were retrieved publicly. The configured test secret was accepted, and authenticated virtual-account, wallet, balance, and transfer reads returned success. Set `PAYMENT_PROVIDER=hepaid` for new HePaid collection accounts only after approved fixtures are configured. Existing accounts remain tied to their original provider. Live funding and disbursement are unverified.
 
@@ -161,6 +161,13 @@ Content-Type: application/json
 
 Expected evidence is creation acceptance followed by an authenticated exact-reference Test, Active, NGN read with Wema code 035 and the synthetic customer binding. Compare aggregate availability before and after. The risks are unsupported fixture, downstream identity rejection, reference conflict and a timeout after provider acceptance. Handle any ambiguity by read-back and retain the guard. Test acceptance does not prove simulator eligibility or funding. No new account, deposit or transfer was initiated. [HePaid idempotency](https://hepaid-docs.tobee.dev/api-reference/introduction.md)
 
-### Local defensive audit hold
+### Deployed defensive audit hold
 
-The audited local dispatcher preserves signed HePaid ingress and transaction verification. It holds successful-looking salary credits in reconciliation because the known pooled balance read cannot identify spendable funds for an individual pay-in. The dispatcher also holds provider-backed savings operations until wallet finality and fees can be verified. Keep HePaid savings and hosted dispatch disabled. The sandbox adapter and candidate provisioning guard remain available for documented read-only reconciliation. No new provider financial operations were performed.
+The audited dispatcher deployed in `a05622ac` preserves signed HePaid ingress and transaction verification. It holds successful-looking salary credits in reconciliation because the known pooled balance read cannot identify spendable funds for an individual pay-in. The dispatcher also holds provider-backed savings operations until wallet finality and fees can be verified. Keep HePaid savings and ordinary hosted dispatch disabled. The isolated scheduler trial uses inert probe jobs only. The sandbox adapter and candidate provisioning guard remain available for documented read-only reconciliation. No new provider financial operations were performed.
+
+### Remaining provider acceptance questions
+
+- Identify a Test product and gateway that accept a documented synthetic identity for the dedicated collection account. Confirm the safe disposition of the original exact-reference provisioning guard before proposing any retry.
+- Confirm whether the Wema simulator credits the organization-balance collection topology or only a named wallet. Identify which read-back record links that credit to the dedicated account and original reference.
+- Identify transaction-specific net settlement evidence, including currency, available credit, fees and the payout source. The pooled balance alone cannot provide that proof.
+- Confirm the signed callback contract and payout read-back for the same funding source, including idempotency, terminal status and fees. Do not infer salary funding from a standalone sandbox transfer.

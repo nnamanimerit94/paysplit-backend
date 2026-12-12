@@ -1,4 +1,6 @@
+from contextlib import ExitStack
 from datetime import UTC, date, datetime, timedelta
+import os
 from uuid import UUID, uuid4
 
 import httpx
@@ -11,7 +13,7 @@ from sqlalchemy import select
 from app.config import Settings
 from app.db import Base
 from app.main import create_app
-from app.models import CollectionAccount, Job, PayCycle, User
+from app.models import CollectionAccount, Job, PayCycle, SplitRule, User, Wallet
 
 SUPABASE_URL = "https://fixture-project.supabase.co"
 ISSUER = f"{SUPABASE_URL}/auth/v1"
@@ -167,6 +169,8 @@ def test_rule_validation_and_archive_preserve_destinations(client, headers):
     beneficiary_path = f"/api/v1/beneficiaries/{beneficiary['id']}"
     assert client.put(beneficiary_path, json={"name": "Changed"}, headers=owner).status_code == 200
     assert client.get(beneficiary_path, headers=other).status_code == 404
+    assert client.put(beneficiary_path, json={"name": "Other"}, headers=other).status_code == 404
+    assert client.delete(beneficiary_path, headers=other).status_code == 404
     assert client.get("/api/v1/beneficiaries", headers=other).json()["items"] == []
 
     body = {
@@ -291,12 +295,74 @@ def test_history_downloads_and_receipts_enforce_owner(client, headers):
     assert client.get("/api/v1/statement-download", headers=owner).text.count("history-fixture") == 1
     assert "history-fixture" not in client.get("/api/v1/statement-download", headers=other).text
     assert client.get(path + "/receipt", headers=owner).content.startswith(b"%PDF-1.4")
+    assert client.get(path + "/receipt", headers=other).status_code == 404
     export = "/api/v1/me/data-export?section=transactions"
     owner_export = client.get(export, headers=owner)
     assert owner_export.headers["cache-control"] == "private, no-store"
     assert owner_export.headers["content-disposition"] == 'attachment; filename="paysplit-transactions.json"'
     assert any(item["reference"] == "history-fixture" for item in owner_export.json()["items"])
     assert client.get(export, headers=other).json()["items"] == []
+
+
+def test_manual_split_requires_owner_confirmation_and_replays_same_execution(client, headers, monkeypatch):
+    from app.finance import FinanceService
+
+    monkeypatch.setenv("SPLIT_PREVIEW_SECRET", "preview-only-local-fixture-material")
+    monkeypatch.setenv("VERIFIED_CYCLE_LIMIT_KOBO", "100000")
+    owner, other = headers(), headers()
+    user_id = UUID(client.get("/api/v1/me", headers=owner).json()["id"])
+    db = client.app.state.db
+    with db.session.begin() as session:
+        user = session.get(User, user_id)
+        user.kyc_status, user.kyc_tier = "verified", "sandbox_verified"
+        wallet = Wallet(user_id=user_id, name="Fixture")
+        session.add_all([wallet, CollectionAccount(
+            user_id=user_id, provider="test", provider_account_id="preview-fixture",
+            account_number="0000000002", account_name="Fixture", bank_name="Fixture",
+        )])
+        session.flush()
+        session.add(SplitRule(user_id=user_id, name="Fixture", kind="fixed", amount_kobo=1000, wallet_id=wallet.id))
+    pay_in = FinanceService(db, {}).record_pay_in(
+        provider="test", provider_account_id="preview-fixture", provider_reference="preview-pay-in",
+        amount_kobo=2000, currency="NGN", received_at=datetime.now(UTC),
+    )
+    path = "/api/v1/split-executions"
+    data = {"cycle_id": str(pay_in.cycle_id)}
+    owner["Idempotency-Key"] = other["Idempotency-Key"] = "preview-http-fixture"
+    assert client.post(path, headers=owner, json=data).status_code == 422
+    preview = client.post(f"{path}/preview", headers=owner, json=data)
+    assert preview.status_code == 200
+    data["preview_confirmation"] = preview.json()["preview_confirmation"]
+    assert client.post(path, headers=other, json=data).status_code == 404
+    bad_confirmation = data["preview_confirmation"][:-1] + ("a" if data["preview_confirmation"][-1] != "a" else "b")
+    stale = client.post(path, headers=owner, json={**data, "preview_confirmation": bad_confirmation})
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "split_preview_stale"
+    response = client.post(path, headers=owner, json=data)
+    assert response.status_code == 202
+    execution = response.json()["id"]
+    assert client.post(path, headers=owner, json=data).json()["id"] == execution
+    assert client.get(f"{path}/{execution}", headers=other).status_code == 404
+    assert client.get(f"/api/v1/receipts/{execution}", headers=other).status_code == 404
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL", "").startswith("postgres"), reason="requires PostgreSQL")
+def test_postgres_api_pool_saturation_recovers_after_release(signing_key, headers):
+    app = create_app(Settings(database_url=os.environ["TEST_DATABASE_URL"], supabase_url=SUPABASE_URL))
+    auth = headers()
+    with TestClient(app) as client:
+        assert client.get("/api/v1/me", headers=auth).status_code == 200
+        with ExitStack() as checked_out:
+            for _ in range(3):
+                checked_out.enter_context(app.state.db.engine.connect())
+            assert client.get("/api/v1/balances", headers=auth).status_code == 200
+            assert client.get("/api/v1/dashboard", headers=auth).status_code == 200
+            checked_out.enter_context(app.state.db.engine.connect())
+            overloaded = client.get("/api/v1/me", headers=auth)
+            assert overloaded.status_code == 503
+            assert overloaded.json() == {"detail": "Database temporarily busy"}
+        assert client.get("/ready").status_code == 200
+        assert client.get("/api/v1/me", headers=auth).status_code == 200
 
 
 def test_hosted_dispatch_probe_leaves_held_work_and_recovers_missed_tick(client, monkeypatch):

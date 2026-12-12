@@ -111,3 +111,26 @@ The operator can use the local interactive harness or set `PAYSPLIT_RECOVERY_TES
 For the separate application notification check, use the actual PaySplit ZeptoMail transport with the same approved sender and deliverable test inbox. Record SMTP acceptance and a separate observed inbox receipt. Keep the historical notification and hosted dispatcher paused.
 
 The December 12 isolated PaySplit notification used the app's actual ZeptoMail transport and one controlled test message. SMTP accepted the send, the isolated notification row saved a correlation ID, and the candidate confirmed inbox receipt. This closes the local app transport and mailbox check. Production dispatch and the historical held message remain paused. See the [security report](SECURITY_TEST_REPORT.md) for the recovery and scheduler evidence.
+
+### No-email callback diagnosis
+
+The recovery harness bound `http://127.0.0.1:8765/auth/callback`. During a separate no-email test, both WSL and Windows curl reached the exact path and received the expected HTTP 400 for a request without an authorization code. This demonstrates loopback connectivity while the listener is active. Seven focused recovery and dispatch regression cases passed. The destination and page observed during the actual recovery attempt are still needed to identify the failure.
+
+| Sanitized browser observation | What to verify before another send |
+| --- | --- |
+| `localhost:3000` | Verify the newest message came from the explicit recovery request. Check that the template uses the flow confirmation URL and the exact loopback URL is allowlisted. Supabase uses the Site URL as its default. |
+| `127.0.0.1:8765/auth/callback` with connection refused | Verify the click time against the five-minute listener window, then test from the browser with the bare loopback path while the listener is active. |
+| Exact callback with “Invalid recovery callback” | The listener requires one valid code in the query. Report only whether the browser showed a query, fragment or provider error, without sharing its contents. |
+| Supabase expired-link page | Check message age and whether the link was previously opened. Retire that link. A further request requires separate approval. |
+
+The callback stays loopback-only. Keep codes, links and verifier values private. [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls) · [Supabase PKCE](https://supabase.com/docs/guides/auth/sessions/pkce-flow)
+
+### Recovery verification timeline
+
+The candidate reported a successful `POST /recover` at 05:33:30, a `GET /verify` HTTP 303 logged as login completed at 05:34:14, and three `GET /verify` HTTP 403 events logged as “One-time token not found” at 05:34:44, 05:35:41 and 05:37:05. Dashboard timezone and first requester attribution are pending. The successful verification followed by token-not-found errors strongly supports prior consumption. Compare the first 303 with the recorded human-click time and coarse client metadata before attributing consumption to prefetch. The recovery harness received no authorization code and did not update the password. No new recovery message was sent for this investigation. [Supabase verification failure guidance](https://supabase.com/kb/troubleshooting/otp-verification-failures-token-has-expired-or-otp_expired-errors-5ee4d0)
+
+### Verified Windows-only PKCE recovery
+
+The candidate established a known password for the dedicated account through a separately authorized Admin API setup. Admin lookup and baseline update returned HTTP 200. A password grant verified that baseline before the genuine recovery request. In the successful run, the Windows browser opened the newest email once while the initiating listener was active. The PKCE exchange, session-authorized password update, replacement-password sign-in and hosted `GET /api/v1/me` returned HTTP 200. The old baseline password returned HTTP 400 with `invalid_credentials`. An earlier attempt exchanged the code successfully but the password update returned HTTP 422 with the candidate-reported `weak_password` code. The successful retry used a replacement that satisfied the existing policy. No provider settings were relaxed.
+
+After the successful test, the candidate reported revoking the temporary Supabase admin secret. A local check verified the three temporary credential names are absent from the ignored WSL environment. No credential values were displayed. Admin baseline setup, the later recovery-session password update and local credential cleanup are distinct events.

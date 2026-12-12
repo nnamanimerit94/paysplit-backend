@@ -35,6 +35,16 @@ PageSize = Annotated[int, Field(ge=1, le=100)]
 PositiveMoney = Annotated[int, Field(strict=True, ge=1, le=2**63 - 1)]
 
 
+def _finance_user_id(user: CurrentUser, session: DBSession) -> UUID:
+    user_id = user.id
+    # The service owns its transaction. Release the authentication read first.
+    session.rollback()
+    return user_id
+
+
+FinanceUserId = Annotated[UUID, Depends(_finance_user_id)]
+
+
 class CycleSettings(BaseModel):
     payday: Annotated[int, Field(strict=True, ge=1, le=31)]
     expected_salary_kobo: PositiveMoney | None = None
@@ -44,12 +54,30 @@ class ExecutionRequest(BaseModel):
     cycle_id: UUID | None = None
 
 
+class ConfirmedExecutionRequest(ExecutionRequest):
+    preview_confirmation: Annotated[str | None, Field(
+        pattern=r"^[0-9]{1,12}\.[0-9a-f]{64}$",
+        description="Required for a new manual run. A previously accepted request can be replayed unchanged.",
+    )] = None
+
+
+class ExecutionPreview(BaseModel):
+    cycle_id: UUID
+    rules: list[dict]
+    allocation_kobo: int
+    reserve_kobo: int
+    residual_kobo: int
+    preview_confirmation: str
+
+
 def _public_error(error):
     if isinstance(error, ProviderError):
         return HTTPException(502, "Sandbox provider request failed")
     status = 409
     if error.code.endswith(("unconfigured", "configuration_missing")):
         status = 503
+    elif error.code == "split_preview_required":
+        status = 422
     elif error.code == "kyc_required":
         status = 403
     elif error.code.endswith("not_found"):
@@ -74,9 +102,9 @@ def _collection(row):
 
 
 @router.put("/me/pay-cycle", tags=["cycles"])
-def configure_cycle(data: CycleSettings, user: CurrentUser, request: Request):
+def configure_cycle(data: CycleSettings, user_id: FinanceUserId, request: Request):
     try:
-        finance(request.app.state.db).configure_cycle(user.id, data.payday, data.expected_salary_kobo)
+        finance(request.app.state.db).configure_cycle(user_id, data.payday, data.expected_salary_kobo)
     except FinanceError as error:
         raise _public_error(error) from None
     return {**data.model_dump(), "timezone": "Africa/Lagos"}
@@ -167,22 +195,26 @@ def start_kyc(user: CurrentUser, session: DBSession, identity_kind: Literal["bvn
     return {"status": "pending", "widget": config}
 
 
-@router.post("/split-executions/preview", tags=["splits"])
-def preview_split(data: ExecutionRequest, user: CurrentUser, request: Request):
+@router.post("/split-executions/preview", tags=["splits"], response_model=ExecutionPreview)
+def preview_split(data: ExecutionRequest, user_id: FinanceUserId, request: Request):
     try:
-        return finance(request.app.state.db).preview_execution(user.id, data.cycle_id)
+        return finance(request.app.state.db).preview_execution(user_id, data.cycle_id)
     except FinanceError as error:
         raise _public_error(error) from None
 
 
-@router.post("/split-executions", status_code=202, tags=["splits"])
+@router.post("/split-executions", status_code=202, tags=["splits"],
+             responses={409: {"description": "Stale preview, conflicting execution or idempotency key"}})
 def execute_split(
-    data: ExecutionRequest, user: CurrentUser, request: Request,
+    data: ConfirmedExecutionRequest, user_id: FinanceUserId, request: Request,
     key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=120)],
 ):
     database = request.app.state.db
     try:
-        result = finance(database).execute(user.id, cycle_id=data.cycle_id, idempotency_key=key)
+        result = finance(database).execute(
+            user_id, cycle_id=data.cycle_id, idempotency_key=key,
+            preview_confirmation=data.preview_confirmation, require_preview=True,
+        )
     except FinanceError as error:
         raise _public_error(error) from None
     return _execution(result)
@@ -227,12 +259,13 @@ def receipt(execution_id: UUID, user: CurrentUser, session: DBSession):
 
 
 @router.get("/balances", tags=["history"])
-def balances(user: CurrentUser, request: Request):
-    return finance(request.app.state.db).balance(user.id)
+def balances(user_id: FinanceUserId, request: Request):
+    return finance(request.app.state.db).balance(user_id)
 
 
 @router.get("/dashboard", tags=["history"])
 def dashboard(user: CurrentUser, session: DBSession, request: Request):
+    user_id = user.id
     today = datetime.now(ZoneInfo("Africa/Lagos")).date()
     year, month = today.year, today.month
     expected = date(year, month, min(user.payday, monthrange(year, month)[1]))
@@ -243,14 +276,16 @@ def dashboard(user: CurrentUser, session: DBSession, request: Request):
     salary = session.scalar(select(func.coalesce(func.sum(PayIn.amount_kobo), 0)).where(PayIn.user_id == user.id))
     recent = list(session.scalars(select(Execution).where(Execution.user_id == user.id)
                                  .order_by(Execution.created_at.desc(), Execution.id.desc()).limit(5)))
-    return {
+    response = {
         "kyc_status": user.kyc_status,
         "collection_account": _collection(account) if account else None,
-        "balances": finance(request.app.state.db).balance(user.id),
         "confirmed_lifetime_salary_kobo": int(salary),
         "next_expected_salary_date": expected,
         "recent_executions": [_execution(execution) for execution in recent],
     }
+    session.rollback()
+    response["balances"] = finance(request.app.state.db).balance(user_id)
+    return response
 
 
 @router.get("/statements", tags=["history"])

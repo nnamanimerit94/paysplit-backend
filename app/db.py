@@ -17,6 +17,7 @@ class Database:
         if parsed.drivername == "postgresql+psycopg":
             # Transaction poolers may change server sessions between queries.
             options["connect_args"] = {"prepare_threshold": None}
+            options.update(pool_size=4, max_overflow=0, pool_timeout=3)
         if parsed.get_backend_name() == "sqlite" and parsed.database in ("", None, ":memory:"):
             options.update(poolclass=StaticPool, connect_args={"check_same_thread": False})
         self.engine = create_engine(parsed, **options)

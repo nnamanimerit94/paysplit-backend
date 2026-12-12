@@ -3,16 +3,21 @@
 ```mermaid
 flowchart LR
     Client --> Auth[Supabase Auth]
-    Client --> API[FastAPI]
-    Providers --> API
-    API --> DB[(PostgreSQL)]
-    Scheduler --> Worker[Bounded dispatch]
+    Client --> API[FastAPI on Vercel]
+    API --> DB[(Restricted PostgreSQL connection)]
+    Prembly[Prembly sandbox] --> API
+    HePaid[HePaid sandbox] --> API
+    Flutterwave[Flutterwave sandbox] --> API
+    Scheduler[GitHub Actions] --> Worker[Authenticated bounded dispatcher]
     Worker --> DB
-    Worker --> Providers[Paystack / Dojah / Resend]
+    Worker --> HePaid
+    Worker --> ZeptoMail[ZeptoMail SMTP]
 ```
 
-FastAPI validates provider JWTs and scopes reads and mutations to the authenticated user. PostgreSQL stores collection balances, immutable journals, cycle IDs, executions, provider inbox events, and leased jobs. The API and dispatch endpoint share a single application and database. A scheduler outside the process wakes dispatch. Use a dedicated credential on an external scheduler, or a signed short-lived request if the scheduler stores headers where other database roles can read them.
+FastAPI validates Supabase JWTs and checks customer ownership in its queries. The API and dispatcher use the same PostgreSQL database with a restricted runtime role. The Supabase Data API stays disabled. PostgreSQL stores customer resources, cycle identities, collection balances, immutable journals, execution snapshots, provider events and leased jobs. Alembic runs with separate migration privileges.
 
-Ingestion commits a minimal inbox record and a corresponding job before acknowledging a webhook. Dispatch verifies provider results and records finance state under the user lock. The provider network call occurs outside that lock. The finance service only accepts exact matched transfer amounts and recipients and a confirmed fee for settlement.
+Webhook handlers verify signatures before recording a minimal event. Financial event processing separately verifies provider state. The worker makes provider calls outside financial locks and reconciles using stable references. HePaid remains primary, with candidate-attributable funding and savings finality holds. Flutterwave remains evidence-only. The application keeps internal money as integer kobo and records each state change using balanced journal postings.
 
-Local setup uses Compose PostgreSQL. Managed deployment proposes Vercel FastAPI and Supabase PostgreSQL. Use a separate migration role and application role, a TLS connection, and a tested scheduler. Credentials remain local or in the candidate-owned hosting configuration.
+The final local candidate signs manual previews and checks them under the existing execution locks before it reserves funds. Automatic allocation uses its existing eligibility and cycle checks. The candidate also bounds PostgreSQL connections per application process. See [engineering decisions](decisions.md) and [security evidence](SECURITY_TEST_REPORT.md).
+
+The deployed probe-only dispatcher was verified with an inert job and an unchanged financial queue. GitHub cron delivery remains unverified and opt-in stays false. The held notification stays isolated. Full payment and scheduler limitations are in the [requirements matrix](requirements-matrix.md).

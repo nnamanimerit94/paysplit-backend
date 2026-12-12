@@ -45,7 +45,9 @@ def system():
         session.add_all([account, wallet, beneficiary])
         session.flush()
         user_id, wallet_id, beneficiary_id = user.id, wallet.id, beneficiary.id
-    return db, FinanceService(db, {"test": 100_000_000}, transfer_fee_kobo=4_000), (
+    return db, FinanceService(
+        db, {"test": 100_000_000}, transfer_fee_kobo=4_000, preview_secret="fixture-only-preview-key-material"
+    ), (
         user_id, marker, wallet_id, beneficiary_id
     )
 
@@ -516,12 +518,16 @@ def test_postgres_manual_and_automatic_race(system):
     finance.configure_cycle(user, payday=25, expected_salary_kobo=10_000)
     pay_in = credit(finance, marker, 10_000)
     add_rule(db, user, amount=9_000, wallet_id=wallet)
+    confirmation = finance.preview_execution(user, pay_in.cycle_id)["preview_confirmation"]
     barrier = Barrier(2)
 
     def request(automatic):
         barrier.wait(timeout=5)
         try:
-            return finance.execute(user, cycle_id=pay_in.cycle_id, automatic=automatic).id
+            return finance.execute(
+                user, cycle_id=pay_in.cycle_id, automatic=automatic,
+                preview_confirmation=None if automatic else confirmation,
+            ).id
         except FinanceError as exc:
             assert exc.code == "cycle_already_executed"
             return None
@@ -719,8 +725,97 @@ def test_execution_preview_uses_priority_without_reserving(system):
     assert [row["status"] for row in preview["rules"]] == ["skipped", "selected"]
     assert all(row["transfer_intent_id"] is None for row in preview["rules"])
     assert finance.balance(user)["reserved_kobo"] == 0
-    execution = finance.execute(user, cycle_id=deposit.cycle_id)
+    assert preview["rules"][1]["fee_reserve_kobo"] == 4_000
+    assert preview["rules"][1]["destination"]["account_last_four"] == "0002"
+    execution = finance.execute(user, cycle_id=deposit.cycle_id, preview_confirmation=preview["preview_confirmation"])
     assert execution.allocated_kobo == preview["allocation_kobo"]
+
+
+@pytest.mark.parametrize("change", ["rule", "balance", "destination", "fee"])
+def test_confirmed_preview_rejects_material_change_without_financial_writes(system, change):
+    db, finance, (user, marker, _, beneficiary) = system
+    deposit = credit(finance, marker, 100_000)
+    add_rule(db, user, amount=30_000, beneficiary_id=beneficiary)
+    confirmation = finance.preview_execution(user, deposit.cycle_id)["preview_confirmation"]
+    if change == "balance":
+        credit(finance, marker, 10_000, PAID_AT + timedelta(days=31))
+    elif change == "fee":
+        finance.transfer_fee_kobo += 100
+    else:
+        with db.session.begin() as session:
+            if change == "rule":
+                rule = session.scalar(select(SplitRule).where(SplitRule.beneficiary_id == beneficiary))
+                rule.amount_kobo += 100
+            else:
+                session.get(Beneficiary, beneficiary).account_name = "Changed beneficiary fixture"
+    before = finance.balance(user)
+    with pytest.raises(FinanceError, match="split_preview_stale"):
+        finance.execute(user, cycle_id=deposit.cycle_id, idempotency_key="stale-preview",
+                        preview_confirmation=confirmation)
+    assert finance.balance(user) == before
+    with db.session() as session:
+        assert session.scalar(select(Execution).where(Execution.user_id == user)) is None
+        assert session.scalar(select(TransferIntent).where(TransferIntent.user_id == user)) is None
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL", "").startswith("postgres"), reason="requires PostgreSQL")
+def test_concurrent_confirmations_replay_one_idempotent_execution(system, monkeypatch):
+    db, finance, (user, marker, wallet, _) = system
+    deposit = credit(finance, marker, 100_000)
+    add_rule(db, user, amount=30_000, wallet_id=wallet)
+    confirmation = finance.preview_execution(user, deposit.cycle_id)["preview_confirmation"]
+    barrier = Barrier(2)
+
+    def request():
+        barrier.wait(timeout=5)
+        return finance.execute(user, cycle_id=deposit.cycle_id, preview_confirmation=confirmation,
+                               idempotency_key="same-confirmed-request").id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.submit(request), pool.submit(request)
+        assert first.result() == second.result()
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(minutes=11)
+
+    monkeypatch.setattr("app.finance.datetime", Later)
+    replay = finance.execute(user, cycle_id=deposit.cycle_id, preview_confirmation=confirmation,
+                             idempotency_key="same-confirmed-request", require_preview=True)
+    assert replay.id == first.result()
+    with pytest.raises(FinanceError, match="idempotency_conflict"):
+        finance.execute(user, cycle_id=deposit.cycle_id, preview_confirmation="different-confirmation",
+                        idempotency_key="same-confirmed-request")
+    with db.session() as session:
+        assert len(session.scalars(select(Execution).where(Execution.user_id == user)).all()) == 1
+
+
+def test_legacy_idempotency_replay_does_not_require_new_preview(system):
+    _, finance, (user, marker, wallet, _) = system
+    deposit = credit(finance, marker, 10_000)
+    add_rule(finance.db, user, amount=3_000, wallet_id=wallet)
+    first = finance.execute(user, cycle_id=deposit.cycle_id, idempotency_key="legacy-fixture")
+    replay = finance.execute(user, cycle_id=deposit.cycle_id, idempotency_key="legacy-fixture", require_preview=True)
+    assert replay.id == first.id
+
+
+def test_unused_preview_expires_before_any_reservation(system, monkeypatch):
+    db, finance, (user, marker, wallet, _) = system
+    deposit = credit(finance, marker, 10_000)
+    add_rule(db, user, amount=3_000, wallet_id=wallet)
+    confirmation = finance.preview_execution(user, deposit.cycle_id)["preview_confirmation"]
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(minutes=11)
+
+    monkeypatch.setattr("app.finance.datetime", Later)
+    with pytest.raises(FinanceError, match="split_preview_stale"):
+        finance.execute(user, cycle_id=deposit.cycle_id, preview_confirmation=confirmation, require_preview=True)
+    assert finance.balance(user)["available_kobo"] == 10_000
+    with db.session() as session:
+        assert session.scalar(select(Execution).where(Execution.user_id == user)) is None
 
 
 @pytest.mark.parametrize("provider_status", ["failed", "success"])

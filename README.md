@@ -42,3 +42,5 @@ Adapter tests use injected HTTP failures and fixtures. Live provider flows requi
 - [Reviewer notes](docs/REVIEWER_NOTES.md)
 - [Deployment and scheduler runbook](docs/deployment.md)
 - [Tool choices](docs/tool-choices.md) and [demo checklist](docs/demo.md)
+
+Manual split execution in the local candidate requires a reviewed preview confirmation. Configure `SPLIT_PREVIEW_SECRET` privately before testing that flow. See the [API examples](docs/api-examples.md) for the preview and confirmation requests and [deployment notes](docs/deployment.md) for Production setup.

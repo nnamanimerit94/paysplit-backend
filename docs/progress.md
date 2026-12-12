@@ -142,7 +142,7 @@ Prembly uses the vendor's synthetic BVN and public image fixture. The adapter pe
 
 The official HePaid Markdown documentation linked to the Test Console, whose landing page returned HTTP 200. The test product read again accepted the privately configured secret. The provider's published simulator example expressly refers to test Wema wallets. Support for the specific dedicated virtual account, candidate access, fixture values, fee schedule, approved tier cap, callback and settlement remain unverified. The ordered [candidate checklist](HEPAID_FEASIBILITY.md#candidate-checklist-for-the-first-hosted-hepaid-settlement) specifies the evidence and handoffs.
 
-The new local `GET /` returns HTML with PaySplit's name and relative links to documentation, health and readiness. A test exercises it with no database or Auth configuration and checks the response content type and OpenAPI representation. Regenerated OpenAPI contains 41 paths. Production remains on the earlier revision pending publication approval.
+At that checkpoint the local `GET /` returned HTML with PaySplit's name and relative links to documentation, health and readiness. A test exercises it with no database or Auth configuration and checks the response content type and OpenAPI representation. Regenerated OpenAPI contains 41 paths. Production was on the earlier revision during that checkpoint. The December 12 approved release later deployed this route.
 
 Local pytest completed with 97 passed, six PostgreSQL-only tests skipped, and one Starlette TestClient deprecation warning. Docker Desktop's Linux engine was unavailable, so no disposable PostgreSQL suite ran in this pass. The separate existing restricted-runtime check passed against hosted Supabase, including exact grants, synthetic ledger and lease checks in a rolled-back transaction, no retained rehearsal rows and dispatcher authentication with an injected dry-run handler. The suite exercised expired-lease replacement and stale-worker fencing. No hosted scheduler dispatch was executed.
 
@@ -230,3 +230,31 @@ Final live read-only preflight returned 200 for health, readiness and OpenAPI. T
 ## December 12 defensive audit
 
 The isolated PostgreSQL baseline passed 123 cases. The final audit suite passed 126 without skips or failures, including the PostgreSQL-only cases. Alembic detected no drift. The new checks cover JWT rejection and failure-closed HePaid funding/savings decisions. [Security results](SECURITY_TEST_REPORT.md) · [Complete test inventory](TEST_INVENTORY.md) · [Threat model](THREAT_MODEL.md)
+
+### Approved release deployment
+
+Release `a05622ac0d87c00ef859f3a36241f55416721157` was approved and published to `main`. GitHub confirmed the CI run succeeded and Vercel reported successful deployment for the same SHA. HTTPS requests returned 200 for `/`, `/health`, `/ready`, `/docs` and `/openapi.json`. The root links were present, and the 41-path contract matched the published JSON exactly. Unauthenticated `/api/v1/me` returned 401. The separate PaySplit notification reached the candidate-controlled inbox. The second explicit-loopback recovery request returned 200, then the harness stopped before a verified exchange or password change. Hosted dispatch remains paused. [GitHub CI](https://github.com/nnamanimerit94/paysplit-backend/actions/runs/48923839072) · [Vercel deployment](https://vercel.com/pay-split/paysplit-backend/AjAUpgT9YQ98dYFnfC3hs6d4FY47)
+
+### Recovery investigation and local follow-up
+
+The candidate reported one Supabase verify login redirect (HTTP 303), followed by three token-not-found responses (HTTP 403). This points to consumption on the initial verification. Dashboard client attribution remains open. The intentionally disabled Supabase Data API explains the documented missing placeholder-schema condition; PaySplit readiness returned 200 through its own PostgreSQL connection. Re-running the full isolated PostgreSQL suite on the working tree passed 127 tests without skips, and Alembic detected no drift. The public OpenAPI still matches the deployed release. Hosted scheduling remains paused. [Provider investigation](PROVIDER_SETUP.md#recovery-verification-timeline) · [Deployment notes](deployment.md#supabase-data-api-disabled-and-readiness-signals)
+
+### Genuine recovery completed
+
+For the dedicated sandbox account, a separately authorized Admin API setup established a baseline that passed ordinary sign-in. A later Windows-only email recovery successfully exchanged the PKCE code, set the distinct policy-compliant password, signed in and reached hosted `/api/v1/me` with HTTP 200 at each step. Supabase returned HTTP 400 `invalid_credentials` for the old baseline. Neither the admin key nor privileged endpoints were used after establishing the baseline. [Provider setup evidence](PROVIDER_SETUP.md#verified-windows-only-pkce-recovery)
+
+### Scheduler probe preparation
+
+The candidate confirmed the GitHub scheduler opt-in was false. The restricted database role took a read-only baseline with no due or reclaimable probe jobs, one held notification job, and zero pay-ins, journals, executions or transfer intents. The baseline fingerprints non-probe jobs and tracked financial and notification tables for later no-change verification. No authenticated dispatch or database mutation has been performed at this checkpoint.
+
+### Hosted isolated dispatcher verified
+
+The candidate saved `DISPATCH_PROBE_ONLY=1` and sensitive `DISPATCH_TOKEN` in Vercel Production, then redeployed the existing `a05622ac` source. GitHub opt-in was independently read as false. The hosted endpoint returned HTTP 401 with missing and incorrect authorization. One dedicated queued probe returned HTTP 200 with one claim. The database showed the same job done with exactly one attempt, no error and both lease fields cleared. A second authorized call returned HTTP 200 with zero claims. Read-only snapshots found no changes to non-probe jobs, held mail, notifications, wallets, collection accounts, pay cycles, pay-ins, refunds, executions, transfer intents, journals or provider events. The held notification remained queued and no financial records were created. This verifies direct hosted dispatch. A GitHub `schedule` event and missed-wake-up recovery remain separately tracked.
+
+The separate scheduled probe stayed queued with zero attempts past the disabled 06:47 WAT cron boundary. GitHub reported no workflow runs at the checkpoint. The scoped row fingerprints remained unchanged. The complete local PostgreSQL regression passed 128 tests with no failures or skips, and Alembic reported no drift. A redacted public-candidate Gitleaks scan found no leaks. No payment-provider operation was attempted.
+
+The candidate temporarily opted in after the disabled boundary. GitHub listed the workflow as active on default branch `main`, but no natural `schedule` run was observed within the controlled window ending at 06:59 WAT. The opt-in was restored to false and read back. The scheduled-test probe still had zero attempts and no lease. Held mail and all tracked non-probe and financial fingerprints still matched. The workflow was never triggered manually. Scheduled authentication and missed-wake-up recovery remain unverified. Vercel remains in Production probe-only mode.
+
+### Final local candidate
+
+Reconciled the candidate's private PRD and Scope extracts with FR-18 and the existing mandatory requirements matrix. The local signed split confirmation now binds reviewed state under the execution transaction and preserves automatic behavior and exact idempotent replay. Restricted connection handling prevents an auth read from holding an extra checkout during a money operation. The real PostgreSQL suite passed 137 tests, including pool saturation and recovery. Alembic detected no drift. The dependency scan covered all 35 pinned entries without finding a known vulnerability. The published Vercel origin remains on the existing revision and matched its exported contract. GitHub scheduling remains false. The candidate was not published or deployed during this phase.

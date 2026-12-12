@@ -66,6 +66,9 @@ def test_admin_access_and_oversight_masks_bank_numbers(system):
     client, _, user_id, _, admin, regular = system
     assert client.get(f"{PATH}/overview").status_code == 401
     assert client.get(f"{PATH}/overview", headers=regular).status_code == 403
+    assert client.get(f"{PATH}/users/{user_id}", headers=regular).status_code == 403
+    assert client.get(f"{PATH}/users/{user_id}/beneficiaries", headers=regular).status_code == 403
+    assert client.get(f"{PATH}/salary-transactions", headers=regular).status_code == 403
     overview = client.get(f"{PATH}/overview", headers=admin)
     assert overview.status_code == 200
     assert overview.json() == {

@@ -48,9 +48,23 @@ def test_recovery_rejects_unexpected_callback(path, host, status):
     assert b"code=one" not in reply
 
 
-def test_configured_recovery_uses_pkce_and_does_not_print_secrets(monkeypatch, capsys):
+def test_recovery_provider_error_is_sanitized_and_does_not_capture_code():
+    code, reply = invoke_callback(
+        "/auth/callback?error=access_denied&error_code=otp_expired"
+        "&error_description=private-fixture-detail&code=unexpected-fixture-code"
+    )
+    assert code is None
+    assert b"400 Bad Request" in reply
+    assert b"Supabase rejected the recovery link as invalid or expired." in reply
+    assert b"private-fixture-detail" not in reply
+    assert b"unexpected-fixture-code" not in reply
+
+
+@pytest.mark.parametrize("verify_previous", [False, True])
+def test_configured_recovery_uses_pkce_and_does_not_print_secrets(monkeypatch, capsys, verify_previous):
     email = "recovery@example.test"
     password = "fixture-password"
+    previous_password = "previous-fixture-password"
     verifier = "fixture-pkce-verifier"
     callback_code = "fixture-callback-code"
     recovery_token = "fixture-recovery-token"
@@ -62,6 +76,7 @@ def test_configured_recovery_uses_pkce_and_does_not_print_secrets(monkeypatch, c
         "SUPABASE_PUBLISHABLE_KEY": publishable_key,
         "PAYSPLIT_RECOVERY_TEST_EMAIL": email,
         "PAYSPLIT_RECOVERY_TEST_NEW_PASSWORD": password,
+        "PAYSPLIT_RECOVERY_TEST_PREVIOUS_PASSWORD": previous_password,
     })
     monkeypatch.setattr(recovery.secrets, "token_urlsafe", lambda _size: verifier)
     monkeypatch.setattr(recovery, "read_private", lambda _prompt: pytest.fail("unexpected prompt"))
@@ -100,6 +115,11 @@ def test_configured_recovery_uses_pkce_and_does_not_print_secrets(monkeypatch, c
             assert payload == {"password": password}
             return httpx.Response(200, json=user)
         if request.url.params.get("grant_type") == "password":
+            if payload.get("password") == previous_password:
+                assert verify_previous and payload["email"] == email
+                if len(requests) == 1:
+                    return httpx.Response(200, json={"user": user})
+                return httpx.Response(400, json={"error_code": "invalid_credentials"})
             assert payload == {"email": email, "password": password}
             return httpx.Response(200, json={"access_token": sign_in_token, "user": user})
         assert str(request.url) == recovery.HOSTED_IDENTITY
@@ -112,14 +132,21 @@ def test_configured_recovery_uses_pkce_and_does_not_print_secrets(monkeypatch, c
     monkeypatch.setattr(recovery.httpx, "Client", lambda **kwargs: client(
         transport=httpx.MockTransport(reply), **kwargs,
     ))
-    recovery.run(True, use_configured_test_user=True)
-    assert requests == [
+    recovery.run(True, use_configured_test_user=True, verify_previous_password=verify_previous)
+    expected = [
         ("POST", "/auth/v1/recover", None),
         ("POST", "/auth/v1/token", "pkce"),
         ("PUT", "/auth/v1/user", None),
         ("POST", "/auth/v1/token", "password"),
         ("GET", "/api/v1/me", None),
     ]
+    if verify_previous:
+        expected.insert(0, ("POST", "/auth/v1/token", "password"))
+        expected.insert(-1, ("POST", "/auth/v1/token", "password"))
+    assert requests == expected
     output = capsys.readouterr().out
-    for value in (email, password, verifier, callback_code, recovery_token, sign_in_token, publishable_key):
+    if verify_previous:
+        assert "Sign in with previous password before recovery: HTTP 200" in output
+        assert "Sign in with previous password after recovery: HTTP 400" in output
+    for value in (email, password, previous_password, verifier, callback_code, recovery_token, sign_in_token, publishable_key):
         assert value not in output

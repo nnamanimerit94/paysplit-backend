@@ -4,6 +4,8 @@ from calendar import monthrange
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
+import hmac
+import json
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -242,7 +244,7 @@ def execution_receipt_totals(
 class FinanceService:
     def __init__(
         self, db: Database, tier_limits: Mapping[str, int], transfer_fee_kobo: int | None = None,
-        *, provider_backed_savings: bool = False,
+        *, provider_backed_savings: bool = False, preview_secret: str = "",
     ):
         if any(not _valid_amount(limit) for limit in tier_limits.values()):
             raise ValueError("tier limits must be positive amounts in kobo")
@@ -252,6 +254,7 @@ class FinanceService:
         self.tier_limits = dict(tier_limits)
         self.transfer_fee_kobo = transfer_fee_kobo
         self.provider_backed_savings = provider_backed_savings
+        self.preview_secret = preview_secret
 
     @staticmethod
     def _lock_user(session: Session, user_id: UUID) -> User:
@@ -480,11 +483,13 @@ class FinanceService:
 
     def execute(
         self, user_id: UUID, *, cycle_id: UUID | None = None, idempotency_key: str | None = None,
-        automatic: bool = False,
+        automatic: bool = False, preview_confirmation: str | None = None, require_preview: bool = False,
     ) -> Execution:
         if idempotency_key is not None and not 1 <= len(idempotency_key) <= 120:
             raise FinanceError("invalid_idempotency_key")
         fingerprint = sha256(str(cycle_id or "applicable").encode()).hexdigest()
+        if preview_confirmation is not None:
+            fingerprint = sha256(f"{fingerprint}:{preview_confirmation}".encode()).hexdigest()
         resolved_cycle_id = None
         try:
             with self.db.session.begin() as session:
@@ -498,9 +503,11 @@ class FinanceService:
                         if request.fingerprint != fingerprint:
                             raise FinanceError("idempotency_conflict")
                         return session.get(Execution, request.execution_id)
+                if require_preview and preview_confirmation is None:
+                    raise FinanceError("split_preview_required")
                 cycle = self._select_cycle(session, user_id, cycle_id)
                 resolved_cycle_id = cycle.id
-                result = self._execute_locked(session, user, cycle, automatic)
+                result = self._execute_locked(session, user, cycle, automatic, preview_confirmation)
                 if idempotency_key:
                     session.add(IdempotencyRequest(
                         user_id=user_id, request_key=idempotency_key, fingerprint=fingerprint,
@@ -531,7 +538,7 @@ class FinanceService:
         return cycle
 
     def _execute_locked(
-        self, session: Session, user: User, cycle: PayCycle, automatic: bool,
+        self, session: Session, user: User, cycle: PayCycle, automatic: bool, preview_confirmation: str | None,
     ) -> Execution:
         existing = session.scalar(select(Execution).where(
             Execution.user_id == user.id, Execution.cycle_id == cycle.id,
@@ -549,7 +556,16 @@ class FinanceService:
         if conflicting:
             raise FinanceError("execution_in_progress")
         account = self._account(session, user.id)
-        intents, snapshot, reserve, allocated, residual = self._plan_execution(session, user, cycle, account, limit)
+        plan = self._plan_execution(session, user, cycle, account, limit)
+        intents, snapshot, reserve, allocated, residual, _ = plan
+        if preview_confirmation is not None:
+            deadline, _, signature = preview_confirmation.partition(".")
+            if (not deadline.isascii() or not deadline.isdecimal() or len(deadline) > 12
+                    or int(deadline) <= int(datetime.now(UTC).timestamp())
+                    or not hmac.compare_digest(signature.encode(), self._preview_signature(
+                        user, cycle, account, limit, plan, int(deadline)
+                    ).encode())):
+                raise FinanceError("split_preview_stale")
         execution = Execution(
             id=uuid4(), user_id=user.id, cycle_id=cycle.id, status="pending",
             trigger="automatic" if automatic else "manual",
@@ -579,11 +595,38 @@ class FinanceService:
             if cycle.executed_at is not None:
                 raise FinanceError("cycle_already_executed")
             account = self._account(session, user_id)
-            _, snapshot, reserve, allocated, residual = self._plan_execution(session, user, cycle, account, limit)
-            for row in snapshot:
+            plan = self._plan_execution(session, user, cycle, account, limit)
+            _, snapshot, reserve, allocated, residual, destinations = plan
+            deadline = int((datetime.now(UTC) + timedelta(minutes=10)).timestamp())
+            signature = self._preview_signature(user, cycle, account, limit, plan, deadline)
+            for row, destination in zip(snapshot, destinations, strict=True):
                 row["transfer_intent_id"] = None
+                row["destination"] = {"name": destination["name"]}
+                if row["destination_kind"] == "beneficiary":
+                    row["destination"].update(
+                        bank_code=destination["bank_code"],
+                        account_last_four=destination["account_number"][-4:],
+                    )
             return {"cycle_id": cycle.id, "rules": snapshot, "allocation_kobo": allocated,
-                    "reserve_kobo": reserve, "residual_kobo": residual}
+                    "reserve_kobo": reserve, "residual_kobo": residual,
+                    "preview_confirmation": f"{deadline}.{signature}"}
+
+    def _preview_signature(self, user, cycle, account, limit, plan, deadline):
+        if len(self.preview_secret) < 32:
+            raise FinanceError("split_preview_unconfigured")
+        _, rows, reserve, allocated, residual, destinations = plan
+        state = {
+            "owner": str(user.id), "cycle": str(cycle.id), "income": cycle.income_kobo,
+            "account": str(account.id), "provider": account.provider, "currency": account.currency,
+            "available": account.available_kobo, "reserved": account.reserved_kobo,
+            "tier": user.kyc_tier, "limit": limit, "expected_salary": cycle.expected_salary_kobo,
+            "beneficiary_fee": self.transfer_fee_kobo,
+            "reserve": reserve, "allocated": allocated, "residual": residual, "destinations": destinations,
+            "deadline": deadline,
+            "rules": [{key: value for key, value in row.items() if key != "transfer_intent_id"} for row in rows],
+        }
+        encoded = json.dumps(state, sort_keys=True, separators=(",", ":")).encode()
+        return hmac.digest(self.preview_secret.encode(), b"paysplit-preview-v1\0" + encoded, "sha256").hex()
 
     def _plan_execution(self, session, user, cycle, account, limit):
         rules = list(session.scalars(select(SplitRule).where(
@@ -595,10 +638,12 @@ class FinanceService:
         remaining = min(account.available_kobo, eligible_available)
         intents = []
         snapshot = []
+        destinations = []
         reserve = allocated = 0
         for rule, amount in zip(rules, amounts, strict=True):
             details = self._destination(session, rule, account.provider)
             kind, destination_id, destination = details
+            destinations.append(destination)
             if amount and kind == "beneficiary" and self.transfer_fee_kobo is None:
                 raise FinanceError("transfer_fee_unconfigured")
             fee = (self.transfer_fee_kobo or 0) if kind == "beneficiary" else 0
@@ -613,6 +658,7 @@ class FinanceService:
                 "fixed_kobo": rule.amount_kobo, "percentage_bps": rule.percentage_bps,
                 "priority": rule.priority, "requested_kobo": amount, "available_kobo": remaining,
                 "allocation_kobo": amount if intent_id else 0, "destination_kind": kind,
+                "fee_reserve_kobo": fee if intent_id else 0,
                 "destination_id": str(destination_id), "status": "selected" if intent_id else "skipped",
                 "skip_reason": skip_reason, "transfer_intent_id": str(intent_id) if intent_id else None,
             })
@@ -623,7 +669,7 @@ class FinanceService:
                 allocated += amount
         if reserve > limit:
             raise FinanceError("kyc_tier_limit_exceeded")
-        return intents, snapshot, reserve, allocated, remaining
+        return intents, snapshot, reserve, allocated, remaining, destinations
 
     def _destination(self, session: Session, rule: SplitRule, provider: str) -> tuple[str, UUID, dict]:
         if rule.wallet_id is not None:

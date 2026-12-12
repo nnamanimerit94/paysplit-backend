@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError, TimeoutError as DatabasePoolTimeout
 
 from app.admin import router as admin_router
 from app.history import router as history_router
@@ -55,6 +55,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 for issue in error.errors()
             ]},
         )
+
+    @app.exception_handler(DatabasePoolTimeout)
+    async def database_pool_timeout(_request: Request, _error: DatabasePoolTimeout):
+        return JSONResponse(status_code=503, content={"detail": "Database temporarily busy"})
 
     @app.get("/", tags=["system"], response_class=HTMLResponse, summary="PaySplit API links")
     def index():

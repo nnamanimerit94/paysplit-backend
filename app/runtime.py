@@ -28,6 +28,7 @@ def finance(db):
     return FinanceService(
         db, {"sandbox_verified": int(limit)} if limit else {}, int(fee) if fee else None,
         provider_backed_savings=os.getenv("HEPAID_PROVIDER_SAVINGS", "0") == "1",
+        preview_secret=os.getenv("SPLIT_PREVIEW_SECRET", ""),
     )
 
 

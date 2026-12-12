@@ -25,19 +25,20 @@ curl --fail-with-body "$API_BASE/api/v1/pay-cycles" -H "Authorization: Bearer $A
 curl --fail-with-body "$API_BASE/api/v1/balances" -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
-If the funded cycle is still open, set `CYCLE_ID` to its ID. Repeat the same request with the same key to check HTTP idempotency. If the automatic job already executed the cycle, inspect the existing execution and its receipt.
+If the funded cycle is still open, set `CYCLE_ID` to its ID. Request a preview, review its destinations, allocations and fee reserves, and copy `preview_confirmation` into `PREVIEW_CONFIRMATION`. The token expires after ten minutes. A material change returns HTTP 409 and requires a fresh preview. Repeat the accepted payload with the same key to check HTTP idempotency. If the automatic job already executed the cycle, inspect the existing execution and its receipt.
 
 ```bash
 curl --fail-with-body -X POST "$API_BASE/api/v1/split-executions" \
   -H "Authorization: Bearer $ACCESS_TOKEN" -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: demo-split-001' --data "{\"cycle_id\":\"$CYCLE_ID\"}"
+  -H 'Idempotency-Key: demo-split-001' \
+  --data "{\"cycle_id\":\"$CYCLE_ID\",\"preview_confirmation\":\"$PREVIEW_CONFIRMATION\"}"
 curl --fail-with-body "$API_BASE/api/v1/split-executions" -H "Authorization: Bearer $ACCESS_TOKEN"
 curl --fail-with-body "$API_BASE/api/v1/receipts/$EXECUTION_ID" -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
 ## Preview, history and downloads
 
-New rules start as drafts. After reviewing the full rule and completing KYC, send its configuration again with `status: "active"`. Smaller priority numbers run first. Preview returns an estimate without reserving funds.
+New rules start as drafts. After reviewing the full rule and completing KYC, send its configuration again with `status: "active"`. Smaller priority numbers run first. Preview returns the resolved cycle and a signed confirmation without reserving funds. Use the returned cycle ID and confirmation for the manual run. A missing confirmation prevents a new run. A successful unchanged replay returns its original execution even after the confirmation expires.
 
 ```bash
 curl --fail-with-body -X POST "$API_BASE/api/v1/split-executions/preview" \

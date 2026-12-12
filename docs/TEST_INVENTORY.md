@@ -14,31 +14,31 @@ Module fixtures `system`.
 
 - Inputs and fixtures `system`.
 - Operations `client.get`, `client.get(f'{PATH}/users/{user_id}', headers=admin).json`, `client.get(f'{PATH}/users/{user_id}/beneficiaries', headers=admin).json`, `client.get(f'{PATH}/users?search=salary', headers=admin).json`, `len`, `overview.json`, `str`.
-- Expected checks `client.get(f'{PATH}/overview').status_code == 401` · `client.get(f'{PATH}/overview', headers=regular).status_code == 403` · `overview.status_code == 200` · `overview.json() == {'registered_users': 2, 'verified_users': 1, 'unverified_users': 1, 'gross_confirmed_salary_kobo': 0, 'refunded_salary_kobo': 0, 'currency': 'NGN'}` · `len(users) == 1` · `users[0]['id'] == str(user_id)` · `users[0]['salary_test_eligible'] is True` · `details['collection_account']['account_last_four'] == '0009'` · `'account_number' not in details['collection_account']` · `beneficiaries[0]['account_last_four'] == '0012'` · `'account_number' not in beneficiaries[0]`.
+- Expected checks `client.get(f'{PATH}/overview').status_code == 401` · `client.get(f'{PATH}/overview', headers=regular).status_code == 403` · `client.get(f'{PATH}/users/{user_id}', headers=regular).status_code == 403` · `client.get(f'{PATH}/users/{user_id}/beneficiaries', headers=regular).status_code == 403` · `client.get(f'{PATH}/salary-transactions', headers=regular).status_code == 403` · `overview.status_code == 200` · `overview.json() == {'registered_users': 2, 'verified_users': 1, 'unverified_users': 1, 'gross_confirmed_salary_kobo': 0, 'refunded_salary_kobo': 0, 'currency': 'NGN'}` · `len(users) == 1` · `users[0]['id'] == str(user_id)` · `users[0]['salary_test_eligible'] is True` · `details['collection_account']['account_last_four'] == '0009'` · `'account_number' not in details['collection_account']` · `beneficiaries[0]['account_last_four'] == '0012'` · `'account_number' not in beneficiaries[0]`.
 - Observed `test_admin_access_and_oversight_masks_bank_numbers` passed.
 
-### [test_admin_self_profile_audits_changes_through_both_entry_points](../tests/test_admin.py#L87)
+### [test_admin_self_profile_audits_changes_through_both_entry_points](../tests/test_admin.py#L90)
 
 - Inputs and fixtures `system`.
 - Operations `all`, `any`, `client.get`, `client.get(path, headers=admin).json`, `client.put`, `db.session`, `len`, `select`, `select(Job).where`, `session.scalars`, `session.scalars(select(Job).where(Job.kind == 'admin_profile_audit')).all`, `set`.
 - Expected checks `client.put(path, headers=regular, json=payload).status_code == 403` · `client.get(path, headers=admin).json()['first_name'] is None` · `client.put(path, headers=admin, json=payload).status_code == 200` · `client.put(path, headers=admin, json=payload).status_code == 200` · `client.put('/api/v1/me/profile', headers=admin, json=new_profile).status_code == 200` · `client.get(path, headers=admin).json()['first_name'] == 'Changed'` · `len(events) == 2` · `all((event.status == 'done' and set(event.payload) == {'actor_id', 'changed_fields'} for event in events))` · `any((event.payload['changed_fields'] == ['first_name'] for event in events))`.
 - Observed `test_admin_self_profile_audits_changes_through_both_entry_points` passed.
 
-### [test_admin_verification_stages_require_persisted_evidence](../tests/test_admin.py#L106)
+### [test_admin_verification_stages_require_persisted_evidence](../tests/test_admin.py#L109)
 
 - Inputs and fixtures `system`.
 - Operations `Job`, `KycCheck`, `client.get`, `client.get(path, headers=admin).json`, `db.session.begin`, `session.add`, `session.flush`, `str`.
 - Expected checks `client.get(path, headers=admin).json()['verification']['liveness_status'] == 'unavailable'` · `client.get(path, headers=admin).json()['verification'] == {'provider': 'prembly', 'identity_status': 'verified', 'liveness_status': 'verified'}`.
 - Observed `test_admin_verification_stages_require_persisted_evidence` passed.
 
-### [test_salary_handoff_cannot_mint_funds_or_match_twice](../tests/test_admin.py#L121)
+### [test_salary_handoff_cannot_mint_funds_or_match_twice](../tests/test_admin.py#L124)
 
 - Inputs and fixtures `system`, `monkeypatch`.
 - Operations `PayIn`, `client.get`, `client.get(f"{route}/{run['id']}", headers=admin).json`, `client.get(f'{PATH}/salary-transactions?status=confirmed', headers=admin).json`, `client.post`, `client.post(route, json=data, headers=admin).json`, `client.post(route, json=data, headers={**admin, 'Idempotency-Key': 'another-request'}).json`, `client.put`, `datetime.now`, `db.session.begin`, `first.json`, `func.count`, `linked.json`, `monkeypatch.setenv`, `select`, `session.add`, `session.get`, `session.scalar`, `str`, `timedelta`.
 - Expected checks `client.post(route, json=data, headers=regular).status_code == 403` · `client.post(route, json=data, headers=admin).status_code == 503` · `first.status_code == 202` · `run['status'] == 'awaiting_provider'` · `run['confirmed_pay_in_id'] is None` · `run['provider_submission'] == 'manual_sandbox_handoff'` · `client.post(route, json=data, headers=admin).json()['id'] == run['id']` · `client.post(route, json={**data, 'amount_kobo': AMOUNT + 1}, headers=admin).status_code == 409` · `client.put(matching, json={'provider_reference': 'test-credit'}, headers=admin).status_code == 409` · `linked.status_code == 200` · `linked.json()['status'] == 'provider_confirmed'` · `client.put(matching, json={'provider_reference': 'test-credit'}, headers=admin).status_code == 200` · `client.put(other_link, json={'provider_reference': 'test-credit'}, headers=admin).status_code == 409` · `detail['confirmed_salary']['amount_kobo'] == AMOUNT` · `detail['confirmed_salary']['associated_cycle_execution'] is None` · `client.get(f'{PATH}/salary-transactions?status=confirmed', headers=admin).json()['items'][0]['provider_reference'] == 'test-credit'` · `session.scalar(select(func.count(PayIn.id))) == 0` · `session.scalar(select(func.count(Journal.id))) == 0` · `session.get(CollectionAccount, account_id).available_kobo == 0`.
 - Observed `test_salary_handoff_cannot_mint_funds_or_match_twice` passed.
 
-### [test_salary_test_checks_kyc_and_active_account](../tests/test_admin.py#L164)
+### [test_salary_test_checks_kyc_and_active_account](../tests/test_admin.py#L167)
 
 - Inputs and fixtures `system`.
 - Operations `client.post`, `db.session`, `db.session.begin`, `func.count`, `rejected.json`, `select`, `select(func.count(Job.id)).where`, `session.get`, `session.scalar`, `str`.
@@ -47,90 +47,104 @@ Module fixtures `system`.
 
 ## test_api.py
 
-HTTP authorization and API contract. SQLite, deterministic local JWT fixture.
+HTTP authorization and API contract. SQLite request fixtures, deterministic local JWTs and an isolated PostgreSQL pool test.
 
 Implementation imports `app.config`, `app.db`, `app.main`, `app.models`.
 
 Module fixtures `signing_key`, `client`, `headers`.
 
-### [test_health_readiness_and_openapi](../tests/test_api.py#L64)
+### [test_health_readiness_and_openapi](../tests/test_api.py#L66)
 
 - Inputs and fixtures `client`.
 - Operations `Settings`, `TestClient`, `client.get`, `client.get('/health').json`, `client.get('/openapi.json').json`, `client.get('/ready').json`, `create_app`, `index.headers['content-type'].startswith`, `no_db.get`, `schema['paths']['/api/v1/webhooks/{provider_name}']['post'].get`.
 - Expected checks `client.get('/health').json() == {'status': 'ok'}` · `client.get('/ready').json() == {'status': 'ready'}` · `schema['paths']['/api/v1/me']['get']['security'] == [{'HTTPBearer': []}]` · `schema['paths']['/api/v1/split-executions']['post']['security'] == [{'HTTPBearer': []}]` · `schema['paths']['/api/v1/webhooks/{provider_name}']['post'].get('security') is None` · `'/api/v1/internal/dispatch' not in schema['paths']` · `index.status_code == 200` · `index.headers['content-type'].startswith('text/html')` · `'<h1>PaySplit API</h1>' in index.text` · `'text/html' in schema['paths']['/']['get']['responses']['200']['content']` · `no_db.get('/health').status_code == 200` · `no_db.get('/ready').status_code == 503` · `f'href="{path}"' in index.text`.
 - Observed `test_health_readiness_and_openapi` passed.
 
-### [test_invalid_claims_are_rejected](../tests/test_api.py#L95)
+### [test_invalid_claims_are_rejected](../tests/test_api.py#L97)
 
 - Inputs and fixtures `client`, `headers`, `overrides`.
 - Operations `client.get`, `headers`, `pytest.mark.parametrize`.
 - Expected checks `response.status_code == 401` · `response.headers['WWW-Authenticate'] == 'Bearer'`.
 - Observed `test_invalid_claims_are_rejected[overrides0]` passed, `test_invalid_claims_are_rejected[overrides1]` passed, `test_invalid_claims_are_rejected[overrides2]` passed, `test_invalid_claims_are_rejected[overrides3]` passed, `test_invalid_claims_are_rejected[overrides4]` passed, `test_invalid_claims_are_rejected[overrides5]` passed.
 
-### [test_missing_and_invalid_signature_are_rejected](../tests/test_api.py#L101)
+### [test_missing_and_invalid_signature_are_rejected](../tests/test_api.py#L103)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `'.'.join`, `client.get`, `headers`, `token.split`.
 - Expected checks `client.get('/api/v1/me').status_code == 401` · `response.status_code == 401`.
 - Observed `test_missing_and_invalid_signature_are_rejected` passed.
 
-### [test_invalid_jwt_headers_reject_without_disclosing_token](../tests/test_api.py#L111)
+### [test_invalid_jwt_headers_reject_without_disclosing_token](../tests/test_api.py#L113)
 
 - Inputs and fixtures `client`, `signing_key`, `token_kind`.
 - Operations `client.get`, `jwt.encode`, `pytest.mark.parametrize`.
 - Expected checks `response.status_code == 401` · `response.headers['WWW-Authenticate'] == 'Bearer'` · `token not in response.text`.
 - Observed `test_invalid_jwt_headers_reject_without_disclosing_token[malformed]` passed, `test_invalid_jwt_headers_reject_without_disclosing_token[unknown_key]` passed, `test_invalid_jwt_headers_reject_without_disclosing_token[unsupported_algorithm]` passed.
 
-### [test_key_service_outage_fails_closed](../tests/test_api.py#L124)
+### [test_key_service_outage_fails_closed](../tests/test_api.py#L126)
 
 - Inputs and fixtures `client`, `headers`, `monkeypatch`.
 - Operations `client.get`, `headers`, `httpx.ConnectTimeout`, `httpx.Request`, `monkeypatch.setattr`.
 - Expected checks `response.status_code == 503` · `'fixture outage' not in response.text`.
 - Observed `test_key_service_outage_fails_closed` passed.
 
-### [test_owned_wallet_lifecycle_and_pagination](../tests/test_api.py#L134)
+### [test_owned_wallet_lifecycle_and_pagination](../tests/test_api.py#L136)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `client.delete`, `client.get`, `client.get('/api/v1/me', headers=other).json`, `client.get('/api/v1/me', headers=owner).json`, `client.get('/api/v1/wallets', headers=other).json`, `client.get('/api/v1/wallets?limit=1', headers=owner).json`, `client.get(f"/api/v1/wallets?limit=1&after={page['next_cursor']}", headers=owner).json`, `client.post`, `client.put`, `client.put(path, json={'name': 'Holiday'}, headers=owner).json`, `headers`, `len`, `me.json`.
 - Expected checks `me.json()['kyc_status'] == 'unverified'` · `me.json()['id'] == client.get('/api/v1/me', headers=owner).json()['id']` · `me.json()['id'] != client.get('/api/v1/me', headers=other).json()['id']` · `len(next_page['items']) == 1` · `next_page['items'][0]['id'] != item['id']` · `client.get('/api/v1/wallets', headers=other).json() == {'items': [], 'next_cursor': None}` · `client.get(path, headers=other).status_code == 404` · `client.put(path, json={'name': 'Other'}, headers=other).status_code == 404` · `client.delete(path, headers=other).status_code == 404` · `client.put(path, json={'name': 'Holiday'}, headers=owner).json()['name'] == 'Holiday'` · `client.delete(path, headers=owner).status_code == 204` · `client.get(path, headers=owner).status_code == 404` · `response.status_code == 201`.
 - Observed `test_owned_wallet_lifecycle_and_pagination` passed.
 
-### [test_rule_validation_and_archive_preserve_destinations](../tests/test_api.py#L159)
+### [test_rule_validation_and_archive_preserve_destinations](../tests/test_api.py#L161)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `client.delete`, `client.get`, `client.get('/api/v1/beneficiaries', headers=other).json`, `client.get(export_path, headers=other).json`, `client.get(export_path, headers=owner).json`, `client.post`, `client.put`, `headers`, `len`, `response.json`, `rule.json`.
-- Expected checks `response.status_code == 201` · `beneficiary['account_last_four'] == '0012'` · `'account_number' not in beneficiary` · `client.put(beneficiary_path, json={'name': 'Changed'}, headers=owner).status_code == 200` · `client.get(beneficiary_path, headers=other).status_code == 404` · `client.get('/api/v1/beneficiaries', headers=other).json()['items'] == []` · `client.post('/api/v1/split-rules', json=body, headers=other).status_code == 404` · `client.post('/api/v1/split-rules', json={**body, 'percentage_bps': 1.5}, headers=owner).status_code == 422` · `rule.status_code == 201` · `client.post('/api/v1/split-rules', json=body, headers=owner).status_code == 409` · `client.delete(beneficiary_path, headers=owner).status_code == 409` · `client.put(rule_path, json=body, headers=owner).status_code == 200` · `client.get(rule_path, headers=other).status_code == 404` · `client.delete(rule_path, headers=owner).status_code == 204` · `client.delete(beneficiary_path, headers=owner).status_code == 204` · `len(exported) == 1` · `exported[0]['archived_at'] is not None` · `exported[0]['account_last_four'] == '0012'` · `'account_number' not in exported[0]` · `client.get(export_path, headers=other).json()['items'] == []`.
+- Expected checks `response.status_code == 201` · `beneficiary['account_last_four'] == '0012'` · `'account_number' not in beneficiary` · `client.put(beneficiary_path, json={'name': 'Changed'}, headers=owner).status_code == 200` · `client.get(beneficiary_path, headers=other).status_code == 404` · `client.put(beneficiary_path, json={'name': 'Other'}, headers=other).status_code == 404` · `client.delete(beneficiary_path, headers=other).status_code == 404` · `client.get('/api/v1/beneficiaries', headers=other).json()['items'] == []` · `client.post('/api/v1/split-rules', json=body, headers=other).status_code == 404` · `client.post('/api/v1/split-rules', json={**body, 'percentage_bps': 1.5}, headers=owner).status_code == 422` · `rule.status_code == 201` · `client.post('/api/v1/split-rules', json=body, headers=owner).status_code == 409` · `client.delete(beneficiary_path, headers=owner).status_code == 409` · `client.put(rule_path, json=body, headers=owner).status_code == 200` · `client.get(rule_path, headers=other).status_code == 404` · `client.delete(rule_path, headers=owner).status_code == 204` · `client.delete(beneficiary_path, headers=owner).status_code == 204` · `len(exported) == 1` · `exported[0]['archived_at'] is not None` · `exported[0]['account_last_four'] == '0012'` · `'account_number' not in exported[0]` · `client.get(export_path, headers=other).json()['items'] == []`.
 - Observed `test_rule_validation_and_archive_preserve_destinations` passed.
 
-### [test_cycle_configuration_uses_authenticated_user](../tests/test_api.py#L198)
+### [test_cycle_configuration_uses_authenticated_user](../tests/test_api.py#L202)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `UUID`, `client.get`, `client.get('/api/v1/me', headers=other).json`, `client.get('/api/v1/me', headers=owner).json`, `client.put`, `db.session`, `headers`, `saved.json`, `session.get`.
 - Expected checks `client.put(path, json={'payday': 31, 'expected_salary_kobo': 60000000}).status_code == 401` · `saved.status_code == 200` · `saved.json() == {'payday': 31, 'expected_salary_kobo': 60000000, 'timezone': 'Africa/Lagos'}` · `session.get(User, UUID(owner_id)).expected_salary_kobo == 60000000` · `session.get(User, UUID(other_id)).expected_salary_kobo is None`.
 - Observed `test_cycle_configuration_uses_authenticated_user` passed.
 
-### [test_material_rule_changes_rearm_an_eligible_cycle](../tests/test_api.py#L216)
+### [test_material_rule_changes_rearm_an_eligible_cycle](../tests/test_api.py#L220)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `CollectionAccount`, `PayCycle`, `UUID`, `client.delete`, `client.get`, `client.get('/api/v1/me', headers=owner).json`, `client.post`, `client.post('/api/v1/wallets', json={'name': 'Savings'}, headers=owner).json`, `client.put`, `created.json`, `date`, `db.session`, `headers`, `len`, `select`, `select(Job).where`, `session.add`, `session.commit`, `session.get`, `session.scalars`, `session.scalars(select(Job).where(Job.kind == 'auto_execute')).all`, `str`.
 - Expected checks `created.status_code == 201` · `client.put(path, json={**body, 'name': 'Emergency'}, headers=owner).status_code == 200` · `client.put(path, json={**body, 'amount_kobo': 20000}, headers=owner).status_code == 200` · `client.delete(path, headers=owner).status_code == 204` · `len(jobs) == 1` · `jobs[0].payload == {'user_id': str(user_id), 'cycle_id': cycle_id}` · `len(jobs) == 2` · `len({job.reference for job in jobs}) == 2`.
 - Observed `test_material_rule_changes_rearm_an_eligible_cycle` passed.
 
-### [test_draft_activation_requires_kyc_and_priority_is_ordered](../tests/test_api.py#L254)
+### [test_draft_activation_requires_kyc_and_priority_is_ordered](../tests/test_api.py#L258)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `client.get`, `client.get(f"{route}?limit=1&after={page['next_cursor']}", headers=owner).json`, `client.get(f'{route}?limit=1', headers=owner).json`, `client.post`, `client.post('/api/v1/wallets', json={'name': 'Emergency', 'target_kobo': 2000}, headers=owner).json`, `client.post('/api/v1/wallets', json={'name': 'Travel'}, headers=owner).json`, `first.json`, `headers`, `rule`, `second.json`.
 - Expected checks `client.post(route, json={**rule(high, 1), 'status': 'active'}, headers=owner).status_code == 403` · `first.status_code == second.status_code == 201` · `second.json()['status'] == 'draft'` · `page['items'][0]['id'] == second.json()['id']` · `page['items'][0]['id'] == first.json()['id']`.
 - Observed `test_draft_activation_requires_kyc_and_priority_is_ordered` passed.
 
-### [test_history_downloads_and_receipts_enforce_owner](../tests/test_api.py#L273)
+### [test_history_downloads_and_receipts_enforce_owner](../tests/test_api.py#L277)
 
 - Inputs and fixtures `client`, `headers`.
 - Operations `CollectionAccount`, `FinanceService`, `FinanceService(db, {}).record_pay_in`, `UUID`, `any`, `client.get`, `client.get('/api/v1/me', headers=owner).json`, `client.get('/api/v1/statement-download', headers=owner).text.count`, `client.get(export, headers=other).json`, `client.get(path + '/receipt', headers=owner).content.startswith`, `client.get(path, headers=owner).json`, `datetime.now`, `db.session.begin`, `headers`, `owner_export.json`, `response.json`, `session.add`.
-- Expected checks `client.get(path, headers=other).status_code == 404` · `client.get(path, headers=owner).json()['fee_kobo'] == 30` · `[item['reference'] for item in response.json()['items']] == ['history-fixture']` · `client.get('/api/v1/statement-download', headers=owner).text.count('history-fixture') == 1` · `'history-fixture' not in client.get('/api/v1/statement-download', headers=other).text` · `client.get(path + '/receipt', headers=owner).content.startswith(b'%PDF-1.4')` · `owner_export.headers['cache-control'] == 'private, no-store'` · `owner_export.headers['content-disposition'] == 'attachment; filename="paysplit-transactions.json"'` · `any((item['reference'] == 'history-fixture' for item in owner_export.json()['items']))` · `client.get(export, headers=other).json()['items'] == []`.
+- Expected checks `client.get(path, headers=other).status_code == 404` · `client.get(path, headers=owner).json()['fee_kobo'] == 30` · `[item['reference'] for item in response.json()['items']] == ['history-fixture']` · `client.get('/api/v1/statement-download', headers=owner).text.count('history-fixture') == 1` · `'history-fixture' not in client.get('/api/v1/statement-download', headers=other).text` · `client.get(path + '/receipt', headers=owner).content.startswith(b'%PDF-1.4')` · `client.get(path + '/receipt', headers=other).status_code == 404` · `owner_export.headers['cache-control'] == 'private, no-store'` · `owner_export.headers['content-disposition'] == 'attachment; filename="paysplit-transactions.json"'` · `any((item['reference'] == 'history-fixture' for item in owner_export.json()['items']))` · `client.get(export, headers=other).json()['items'] == []`.
 - Observed `test_history_downloads_and_receipts_enforce_owner` passed.
 
-### [test_hosted_dispatch_probe_leaves_held_work_and_recovers_missed_tick](../tests/test_api.py#L302)
+### [test_manual_split_requires_owner_confirmation_and_replays_same_execution](../tests/test_api.py#L307)
+
+- Inputs and fixtures `client`, `headers`, `monkeypatch`.
+- Operations `CollectionAccount`, `FinanceService`, `FinanceService(db, {}).record_pay_in`, `SplitRule`, `UUID`, `Wallet`, `client.get`, `client.get('/api/v1/me', headers=owner).json`, `client.post`, `client.post(path, headers=owner, json=data).json`, `datetime.now`, `db.session.begin`, `headers`, `monkeypatch.setenv`, `preview.json`, `response.json`, `session.add`, `session.add_all`, `session.flush`, `session.get`, `stale.json`, `str`.
+- Expected checks `client.post(path, headers=owner, json=data).status_code == 422` · `preview.status_code == 200` · `client.post(path, headers=other, json=data).status_code == 404` · `stale.status_code == 409` · `stale.json()['detail']['code'] == 'split_preview_stale'` · `response.status_code == 202` · `client.post(path, headers=owner, json=data).json()['id'] == execution` · `client.get(f'{path}/{execution}', headers=other).status_code == 404` · `client.get(f'/api/v1/receipts/{execution}', headers=other).status_code == 404`.
+- Observed `test_manual_split_requires_owner_confirmation_and_replays_same_execution` passed.
+
+### [test_postgres_api_pool_saturation_recovers_after_release](../tests/test_api.py#L350)
+
+- Inputs and fixtures `signing_key`, `headers`.
+- Operations `ExitStack`, `Settings`, `TestClient`, `app.state.db.engine.connect`, `checked_out.enter_context`, `client.get`, `create_app`, `headers`, `os.getenv`, `os.getenv('TEST_DATABASE_URL', '').startswith`, `overloaded.json`, `pytest.mark.skipif`, `range`.
+- Expected checks `client.get('/api/v1/me', headers=auth).status_code == 200` · `client.get('/ready').status_code == 200` · `client.get('/api/v1/me', headers=auth).status_code == 200` · `client.get('/api/v1/balances', headers=auth).status_code == 200` · `client.get('/api/v1/dashboard', headers=auth).status_code == 200` · `overloaded.status_code == 503` · `overloaded.json() == {'detail': 'Database temporarily busy'}`.
+- Observed `test_postgres_api_pool_saturation_recovers_after_release` passed.
+
+### [test_hosted_dispatch_probe_leaves_held_work_and_recovers_missed_tick](../tests/test_api.py#L368)
 
 - Inputs and fixtures `client`, `monkeypatch`.
 - Operations `Job`, `client.post`, `client.post(url, headers=headers).json`, `datetime.now`, `db.session`, `db.session.begin`, `monkeypatch.setenv`, `session.add_all`, `session.flush`, `session.get`, `timedelta`.
@@ -195,203 +209,231 @@ Implementation imports `app.db`, `app.finance`, `app.models`.
 
 Module fixtures `system`.
 
-### [test_allocate_integer_remainders](../tests/test_finance.py#L85)
+### [test_allocate_integer_remainders](../tests/test_finance.py#L87)
 
 - Inputs and fixtures set up in the test body.
 - Operations `SplitRule`, `allocate`, `pytest.raises`.
 - Expected checks `allocate(100, [rule, rule, rule]) == [33, 33, 33]` · `pytest.raises(FinanceError, match='invalid_rule_total')` · `pytest.raises(FinanceError, match='insufficient_funds')`.
 - Observed `test_allocate_integer_remainders` passed.
 
-### [test_lagos_monthly_cycle_clamps_31st](../tests/test_finance.py#L101)
+### [test_lagos_monthly_cycle_clamps_31st](../tests/test_finance.py#L103)
 
 - Inputs and fixtures `paid_at`, `period`.
 - Operations `_month_for`, `date`, `datetime`, `pytest.mark.parametrize`.
 - Expected checks `_month_for(31, paid_at) == period`.
 - Observed `test_lagos_monthly_cycle_clamps_31st[paid_at0-period0]` passed, `test_lagos_monthly_cycle_clamps_31st[paid_at1-period1]` passed, `test_lagos_monthly_cycle_clamps_31st[paid_at2-period2]` passed, `test_lagos_monthly_cycle_clamps_31st[paid_at3-period3]` passed, `test_lagos_monthly_cycle_clamps_31st[paid_at4-period4]` passed.
 
-### [test_zero_rounded_rule_does_not_make_otherwise_successful_execution_partial](../tests/test_finance.py#L105)
+### [test_zero_rounded_rule_does_not_make_otherwise_successful_execution_partial](../tests/test_finance.py#L107)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `finance.execute`.
 - Expected checks `execution.status == 'completed'` · `{row['skip_reason'] for row in execution.rule_snapshot} == {None, 'rounded_to_zero'}`.
 - Observed `test_zero_rounded_rule_does_not_make_otherwise_successful_execution_partial` passed.
 
-### [test_prd_priority_ties_skips_and_original_percentage_base](../tests/test_finance.py#L115)
+### [test_prd_priority_ties_skips_and_original_percentage_base](../tests/test_finance.py#L117)
 
 - Inputs and fixtures `system`.
 - Operations `UUID`, `Wallet`, `add_rule`, `credit`, `db.session`, `db.session.begin`, `finance.execute`, `select`, `select(Job).where`, `session.add_all`, `session.get`, `session.scalar`, `str`, `timedelta`, `wallet_balance_kobo`.
 - Expected checks `execution.status == 'partial_failure'` · `execution.trigger == 'automatic'` · `execution.allocated_kobo == 8500 and execution.residual_kobo == 1500` · `[row['rule_id'] for row in execution.rule_snapshot] == [str(earlier.id), str(later.id), str(percent.id)]` · `skipped['priority'] == 1 and skipped['requested_kobo'] == 5000` · `skipped['available_kobo'] == 4000 and skipped['allocation_kobo'] == 0` · `skipped['status'] == 'skipped' and skipped['skip_reason'] == 'insufficient_funds'` · `skipped['transfer_intent_id'] is None` · `session.scalar(select(Job).where(Job.reference == f'payin:{pay_in.id}')) is not None` · `wallet_balance_kobo(session, user, wallet) == 6000` · `wallet_balance_kobo(session, user, percent_wallet.id) == 2500` · `wallet_balance_kobo(session, user, skipped_wallet.id) == 0` · `session.get(TransferIntent, UUID(execution.rule_snapshot[2]['transfer_intent_id'])).status == 'settled'`.
 - Observed `test_prd_priority_ties_skips_and_original_percentage_base` passed.
 
-### [test_all_skipped_records_failed_once_and_preserves_available_funds](../tests/test_finance.py#L148)
+### [test_all_skipped_records_failed_once_and_preserves_available_funds](../tests/test_finance.py#L150)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `finance.balance`, `finance.execute`.
 - Expected checks `execution.status == 'failed' and execution.trigger == 'manual'` · `execution.allocated_kobo == 0 and execution.residual_kobo == 12999` · `execution.rule_snapshot[0]['skip_reason'] == 'insufficient_funds'` · `finance.execute(user, cycle_id=pay_in.cycle_id, automatic=True).id == execution.id` · `finance.balance(user)['reserved_kobo'] == 0` · `finance.balance(user)['available_kobo'] == 12999`.
 - Observed `test_all_skipped_records_failed_once_and_preserves_available_funds` passed.
 
-### [test_internal_hepaid_goal_returns_only_settled_owned_funds](../tests/test_finance.py#L161)
+### [test_internal_hepaid_goal_returns_only_settled_owned_funds](../tests/test_finance.py#L163)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `db.session`, `db.session.begin`, `finance.balance`, `finance.execute`, `finance.record_pay_in`, `finance.return_wallet_funds`, `pytest.raises`, `select`, `select(CollectionAccount).where`, `session.get`, `session.scalar`, `uuid4`, `wallet_balance_kobo`.
 - Expected checks `execution.status == 'completed'` · `finance.balance(user)['savings_kobo'] == 600` · `finance.return_wallet_funds(user, wallet, 300, idempotency_key='goal-return').id == journal.id` · `journal.kind == 'wallet_return' and journal.debit_account == f'wallet:{wallet}'` · `journal.credit_account == 'available'` · `finance.balance(user)['savings_kobo'] == 300` · `finance.balance(user)['available_kobo'] == 700` · `wallet_balance_kobo(session, user, wallet) == 300` · `session.get(PayCycle, pay_in.cycle_id).income_kobo == 1000` · `pytest.raises(FinanceError, match='idempotency_conflict')` · `pytest.raises(FinanceError, match='insufficient_wallet_funds')`.
 - Observed `test_internal_hepaid_goal_returns_only_settled_owned_funds` passed.
 
-### [test_salary_fee_reservation_settlement_and_reversal](../tests/test_finance.py#L188)
+### [test_salary_fee_reservation_settlement_and_reversal](../tests/test_finance.py#L190)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `db.session`, `finance.apply_transfer_status`, `finance.balance`, `finance.configure_cycle`, `finance.execute`, `finance.transfer_for_dispatch`, `list`, `next`, `pytest.raises`, `range`, `select`, `select(Journal).where`, `select(TransferIntent).where`, `session.get`, `session.scalar`, `session.scalars`, `sum`, `timedelta`, `uuid4`.
 - Expected checks `second.cycle_id == first.cycle_id` · `execution.allocated_kobo == 41000000 and execution.residual_kobo == 18996000` · `finance.execute(user, cycle_id=first.cycle_id, idempotency_key='user-command').id == execution.id` · `finance.execute(user, cycle_id=first.cycle_id, automatic=True).id == execution.id` · `finance.balance(user) == {'available_kobo': 18996000, 'reserved_kobo': 20004000, 'savings_kobo': 21000000, 'currency': 'NGN', 'status': 'active', 'refund_unreconciled_kobo': 0}` · `finance.transfer_for_dispatch(intent.provider_reference)[1] is True` · `finance.transfer_for_dispatch(intent.provider_reference)[1] is False` · `finance.balance(user)['available_kobo'] == 18997000` · `finance.balance(user)['reserved_kobo'] == 0` · `finance.balance(user)['available_kobo'] == 38997000` · `finance.apply_transfer_status(intent.provider_reference, status=provider_status, amount_kobo=20000000, currency='NGN', fee_kobo=3000).status == expected` · `finance.apply_transfer_status(intent.provider_reference, status='reversed', amount_kobo=20000000, currency='NGN').status == 'reversed'` · `session.get(Journal, posting.reverses_id).kind == 'settlement'` · `sum((row.amount_kobo for row in journals if row.kind == 'provider_fee')) == 3000` · `pytest.raises(FinanceError, match='salary_threshold_pending')` · `pytest.raises(FinanceError, match='idempotency_conflict')`.
 - Observed `test_salary_fee_reservation_settlement_and_reversal` passed.
 
-### [test_duplicate_deposit_extra_income_and_tier_rollback](../tests/test_finance.py#L237)
+### [test_duplicate_deposit_extra_income_and_tier_rollback](../tests/test_finance.py#L239)
 
 - Inputs and fixtures `system`.
 - Operations `FinanceService`, `FinanceService(db, {'test': 8000}).execute`, `add_rule`, `credit`, `db.session`, `finance.balance`, `finance.configure_cycle`, `finance.execute`, `func.count`, `pytest.raises`, `select`, `select(Job).where`, `select(func.count()).select_from`, `select(func.count()).select_from(Execution).where`, `session.get`, `session.scalar`, `session.scalars`, `session.scalars(select(Job).where(Job.kind == 'notify', Job.reference == f'payin:{pay_in.id}:salary_received')).one`, `str`.
 - Expected checks `credit(finance, marker, 10000, reference=pay_in.provider_reference).id == pay_in.id` · `finance.balance(user)['available_kobo'] == 10000` · `credit(finance, marker, 5000).cycle_id is None` · `finance.balance(user)['available_kobo'] == 6000` · `notify.payload == {'user_id': str(user), 'event': 'salary_received', 'pay_in_id': str(pay_in.id)}` · `session.get(PayCycle, pay_in.cycle_id).executed_at is None` · `session.scalar(select(func.count()).select_from(Execution).where(Execution.user_id == user)) == 0` · `pytest.raises(FinanceError, match='pay_in_reference_conflict')` · `pytest.raises(FinanceError, match='kyc_tier_limit_exceeded')`.
 - Observed `test_duplicate_deposit_extra_income_and_tier_rollback` passed.
 
-### [test_fee_discrepancy_and_authoritative_failure](../tests/test_finance.py#L263)
+### [test_fee_discrepancy_and_authoritative_failure](../tests/test_finance.py#L265)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `db.session`, `finance.apply_transfer_status`, `finance.balance`, `finance.execute`, `finance.transfer_for_dispatch`, `range`, `select`, `select(TransferIntent).where`, `session.scalar`.
 - Expected checks `finance.balance(user)['available_kobo'] == 13000` · `finance.balance(user)['reserved_kobo'] == 0` · `finance.apply_transfer_status(reference, status='failed', amount_kobo=9000, currency='NGN', fee_kobo=fee).status == 'reconciliation'` · `finance.balance(user)['reserved_kobo'] == 13000` · `finance.apply_transfer_status(reference, status='failed', amount_kobo=9000, currency='NGN', fee_kobo=0).status == 'failed'`.
 - Observed `test_fee_discrepancy_and_authoritative_failure` passed.
 
-### [test_inbound_fee_is_separate_from_gross_eligibility](../tests/test_finance.py#L285)
+### [test_inbound_fee_is_separate_from_gross_eligibility](../tests/test_finance.py#L287)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `db.session`, `finance.balance`, `finance.configure_cycle`, `finance.execute`, `select`, `select(Journal.amount_kobo).where`, `session.scalar`.
 - Expected checks `execution.allocated_kobo == 5000` · `execution.residual_kobo == 4000` · `finance.balance(user)['available_kobo'] == 4000` · `session.scalar(select(Journal.amount_kobo).where(Journal.user_id == user, Journal.kind == 'pay_in_fee')) == 1000`.
 - Observed `test_inbound_fee_is_separate_from_gross_eligibility` passed.
 
-### [test_partial_pay_in_refund_updates_cycle_and_is_idempotent](../tests/test_finance.py#L300)
+### [test_partial_pay_in_refund_updates_cycle_and_is_idempotent](../tests/test_finance.py#L302)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `db.session`, `finance.balance`, `finance.configure_cycle`, `finance.execute`, `pytest.raises`, `refund`, `select`, `select(Journal).where`, `session.get`, `session.scalars`, `session.scalars(select(Journal).where(Journal.user_id == user, Journal.kind == 'pay_in_refund')).all`.
 - Expected checks `refund(finance, pay_in, 1500, reference=reversal.provider_refund_reference).id == reversal.id` · `finance.balance(user)['available_kobo'] == 8500` · `execution.allocated_kobo == execution.residual_kobo == 4250` · `session.get(PayIn, pay_in.id).amount_kobo == 10000` · `session.get(PayCycle, pay_in.cycle_id).income_kobo == 8500` · `(journal.debit_account, journal.credit_account, journal.amount_kobo) == ('available', 'provider_cash', 1500)` · `pytest.raises(FinanceError, match='pay_in_refund_reference_conflict')` · `pytest.raises(FinanceError, match='pay_in_refund_exceeds_original')` · `pytest.raises(FinanceError, match='salary_threshold_pending')`.
 - Observed `test_partial_pay_in_refund_updates_cycle_and_is_idempotent` passed.
 
-### [test_full_refund_to_uncommitted_cycle_uses_only_its_own_net_credit](../tests/test_finance.py#L328)
+### [test_full_refund_to_uncommitted_cycle_uses_only_its_own_net_credit](../tests/test_finance.py#L330)
 
 - Inputs and fixtures `system`, `fee`.
 - Operations `Journal.event_key.startswith`, `credit`, `db.session`, `finance.balance`, `func.sum`, `pytest.mark.parametrize`, `refund`, `select`, `select(func.sum(Journal.amount_kobo)).where`, `session.get`, `session.scalar`.
 - Expected checks `reversal.available_debit_kobo == 1000 - fee` · `reversal.unreconciled_kobo == fee` · `balance['available_kobo'] == 400` · `balance['refund_unreconciled_kobo'] == fee` · `balance['status'] == ('frozen' if fee else 'active')` · `session.get(PayCycle, pay_in.cycle_id).income_kobo == 400` · `session.scalar(select(func.sum(Journal.amount_kobo)).where(Journal.user_id == user, Journal.event_key.startswith(f'refund:{reversal.id}:'))) == 1000`.
 - Observed `test_full_refund_to_uncommitted_cycle_uses_only_its_own_net_credit[0]` passed, `test_full_refund_to_uncommitted_cycle_uses_only_its_own_net_credit[100]` passed.
 
-### [test_refund_of_reserved_funds_freezes_but_allows_verified_settlement](../tests/test_finance.py#L348)
+### [test_refund_of_reserved_funds_freezes_but_allows_verified_settlement](../tests/test_finance.py#L350)
 
 - Inputs and fixtures `system`, `first_dispatched`.
 - Operations `add_rule`, `credit`, `db.session`, `finance.apply_transfer_status`, `finance.balance`, `finance.execute`, `finance.transfer_for_dispatch`, `pytest.mark.parametrize`, `pytest.raises`, `refund`, `select`, `select(TransferIntent).where`, `session.scalar`, `timedelta`.
 - Expected checks `reversal.available_debit_kobo == 0 and reversal.unreconciled_kobo == 5000` · `finance.balance(user)['reserved_kobo'] == 13000` · `finance.balance(user)['status'] == 'frozen'` · `finance.transfer_for_dispatch(reference)[1] is True` · `finance.balance(user)['reserved_kobo'] == 0` · `finance.balance(user)['status'] == 'frozen'` · `finance.balance(user)['refund_unreconciled_kobo'] == 5000` · `finance.balance(user)['reserved_kobo'] == 13000` · `pytest.raises(FinanceError, match='collection_account_frozen|execution_in_progress')` · `pytest.raises(FinanceError, match='collection_account_frozen')` · `pytest.raises(FinanceError, match='collection_account_frozen')`.
 - Observed `test_refund_of_reserved_funds_freezes_but_allows_verified_settlement[False]` passed, `test_refund_of_reserved_funds_freezes_but_allows_verified_settlement[True]` passed.
 
-### [test_refund_of_settled_savings_preserves_existing_allocation](../tests/test_finance.py#L380)
+### [test_refund_of_settled_savings_preserves_existing_allocation](../tests/test_finance.py#L382)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `finance.balance`, `finance.execute`, `refund`.
 - Expected checks `reversal.unreconciled_kobo == 8000` · `finance.balance(user) == {'available_kobo': 2000, 'reserved_kobo': 0, 'savings_kobo': 8000, 'currency': 'NGN', 'status': 'frozen', 'refund_unreconciled_kobo': 8000}`.
 - Observed `test_refund_of_settled_savings_preserves_existing_allocation` passed.
 
-### [test_implicit_execution_skips_fully_refunded_cycle](../tests/test_finance.py#L393)
+### [test_implicit_execution_skips_fully_refunded_cycle](../tests/test_finance.py#L395)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `finance.configure_cycle`, `finance.execute`, `refund`, `timedelta`.
 - Expected checks `finance.execute(user).cycle_id == later.cycle_id`.
 - Observed `test_implicit_execution_skips_fully_refunded_cycle` passed.
 
-### [test_refund_rejects_unsupported_amounts_and_currency](../tests/test_finance.py#L404)
+### [test_refund_rejects_unsupported_amounts_and_currency](../tests/test_finance.py#L406)
 
 - Inputs and fixtures `system`, `amount`, `currency`.
 - Operations `credit`, `finance.balance`, `pytest.mark.parametrize`, `pytest.raises`, `refund`.
 - Expected checks `finance.balance(user)['available_kobo'] == 1000` · `pytest.raises(FinanceError, match='invalid_pay_in_refund')`.
 - Observed `test_refund_rejects_unsupported_amounts_and_currency[0-NGN]` passed, `test_refund_rejects_unsupported_amounts_and_currency[True-NGN]` passed, `test_refund_rejects_unsupported_amounts_and_currency[9223372036854775808-NGN]` passed, `test_refund_rejects_unsupported_amounts_and_currency[1-USD]` passed.
 
-### [test_recipient_binding_and_kyc_rechecked_at_dispatch](../tests/test_finance.py#L412)
+### [test_recipient_binding_and_kyc_rechecked_at_dispatch](../tests/test_finance.py#L414)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `db.session.begin`, `finance.apply_transfer_status`, `finance.balance`, `finance.execute`, `finance.get_transfer`, `finance.transfer_for_dispatch`, `pytest.raises`, `select`, `select(TransferIntent).where`, `session.get`, `session.scalar`.
 - Expected checks `finance.get_transfer(intent.provider_reference).status == 'queued'` · `finance.transfer_for_dispatch(intent.provider_reference, provider_recipient_code='RCP_original')[1] is True` · `finance.balance(user)['reserved_kobo'] == 13000` · `pytest.raises(FinanceError, match='kyc_required')` · `pytest.raises(FinanceError, match='transfer_details_mismatch')`.
 - Observed `test_recipient_binding_and_kyc_rechecked_at_dispatch` passed.
 
-### [test_event_deduplication_and_expired_job_lease](../tests/test_finance.py#L436)
+### [test_event_deduplication_and_expired_job_lease](../tests/test_finance.py#L438)
 
 - Inputs and fixtures `system`.
 - Operations `claim_jobs`, `datetime.now`, `db.session.begin`, `dict`, `enqueue_job`, `finish_job`, `record_provider_event`, `session.get`, `timedelta`.
 - Expected checks `record_provider_event(db, **arguments).id == record_provider_event(db, **arguments).id` · `first.id == replacement.id and replacement.attempts == 2` · `not finish_job(db, first.id, first.lease_token)` · `finish_job(db, replacement.id, replacement.lease_token)`.
 - Observed `test_event_deduplication_and_expired_job_lease` passed.
 
-### [test_eligibility_change_rearms_cycle_without_reusing_old_job](../tests/test_finance.py#L454)
+### [test_eligibility_change_rearms_cycle_without_reusing_old_job](../tests/test_finance.py#L456)
 
 - Inputs and fixtures `system`, `old_job_status`.
 - Operations `UUID`, `add_rule`, `credit`, `db.session`, `db.session.begin`, `finance.configure_cycle`, `finance.execute`, `pytest.mark.parametrize`, `pytest.raises`, `range`, `rearm_auto_cycles`, `select`, `select(Job).where`, `session.get`, `session.scalar`.
 - Expected checks `finance.execute(user, cycle_id=deposit.cycle_id, automatic=True).id == execution.id` · `session.scalar(select(Job).where(Job.reference == f'rearm:kyc:not_verified:{deposit.cycle_id}')) is None` · `replacement.status == 'queued'` · `replacement.attempts == 0` · `session.get(Job, prior_job.id).status == old_job_status` · `pytest.raises(FinanceError, match='kyc_required')`.
 - Observed `test_eligibility_change_rearms_cycle_without_reusing_old_job[failed]` passed, `test_eligibility_change_rearms_cycle_without_reusing_old_job[leased]` passed.
 
-### [test_terminal_execution_rearms_funded_cycle_waiting_for_reservations](../tests/test_finance.py#L488)
+### [test_terminal_execution_rearms_funded_cycle_waiting_for_reservations](../tests/test_finance.py#L490)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `credit`, `db.session`, `finance.apply_transfer_status`, `finance.balance`, `finance.configure_cycle`, `finance.execute`, `finance.transfer_for_dispatch`, `pytest.raises`, `select`, `select(Job).where`, `select(TransferIntent).where`, `session.scalar`, `timedelta`.
 - Expected checks `latest_execution.id != execution.id` · `finance.balance(user)['reserved_kobo'] == 13000` · `replacement.status == 'queued'` · `pytest.raises(FinanceError, match='execution_in_progress')`.
 - Observed `test_terminal_execution_rearms_funded_cycle_waiting_for_reservations` passed.
 
-### [test_postgres_manual_and_automatic_race](../tests/test_finance.py#L514)
+### [test_postgres_manual_and_automatic_race](../tests/test_finance.py#L516)
 
 - Inputs and fixtures `system`.
-- Operations `Barrier`, `ThreadPoolExecutor`, `add_rule`, `barrier.wait`, `credit`, `db.session`, `finance.balance`, `finance.configure_cycle`, `finance.execute`, `func.count`, `os.getenv`, `os.getenv('TEST_DATABASE_URL', '').startswith`, `pool.map`, `pytest.mark.skipif`, `select`, `select(Execution).where`, `select(func.count()).select_from`, `select(func.count()).select_from(PayIn).where`, `session.scalar`, `session.scalars`, `session.scalars(select(Execution).where(Execution.user_id == user)).all`, `set`.
+- Operations `Barrier`, `ThreadPoolExecutor`, `add_rule`, `barrier.wait`, `credit`, `db.session`, `finance.balance`, `finance.configure_cycle`, `finance.execute`, `finance.preview_execution`, `func.count`, `os.getenv`, `os.getenv('TEST_DATABASE_URL', '').startswith`, `pool.map`, `pytest.mark.skipif`, `select`, `select(Execution).where`, `select(func.count()).select_from`, `select(func.count()).select_from(PayIn).where`, `session.scalar`, `session.scalars`, `session.scalars(select(Execution).where(Execution.user_id == user)).all`, `set`.
 - Expected checks `finance.balance(user)['available_kobo'] == 1000` · `responses - {None} == {execution.id}` · `session.scalar(select(func.count()).select_from(PayIn).where(PayIn.user_id == user)) == 1` · `exc.code == 'cycle_already_executed'`.
 - Observed `test_postgres_manual_and_automatic_race` passed.
 
-### [test_postgres_rule_creation_serializes_duplicate_destination](../tests/test_finance.py#L539)
+### [test_postgres_rule_creation_serializes_duplicate_destination](../tests/test_finance.py#L545)
 
 - Inputs and fixtures `system`.
 - Operations `Barrier`, `SplitRuleInput`, `ThreadPoolExecutor`, `barrier.wait`, `create_split_rule`, `db.session`, `func.count`, `os.getenv`, `os.getenv('TEST_DATABASE_URL', '').startswith`, `pool.map`, `pytest.mark.skipif`, `range`, `select`, `select(func.count()).select_from`, `select(func.count()).select_from(SplitRule).where`, `session.get`, `session.scalar`, `sorted`.
 - Expected checks `sorted(pool.map(create, range(2))) == [201, 409]` · `session.scalar(select(func.count()).select_from(SplitRule).where(SplitRule.user_id == user_id, SplitRule.wallet_id == wallet)) == 1`.
 - Observed `test_postgres_rule_creation_serializes_duplicate_destination` passed.
 
-### [test_postgres_competing_reservations_for_user](../tests/test_finance.py#L569)
+### [test_postgres_competing_reservations_for_user](../tests/test_finance.py#L575)
 
 - Inputs and fixtures `system`.
 - Operations `Barrier`, `ThreadPoolExecutor`, `add_rule`, `barrier.wait`, `credit`, `finance.balance`, `finance.configure_cycle`, `finance.execute`, `len`, `os.getenv`, `os.getenv('TEST_DATABASE_URL', '').startswith`, `pool.map`, `pytest.mark.skipif`, `set`, `sorted`, `timedelta`.
 - Expected checks `len(set(cycles)) == 2` · `finance.balance(user)['reserved_kobo'] == 13000` · `finance.balance(user)['available_kobo'] == 13000` · `sorted(pool.map(execute, cycles)) == ['execution_in_progress', 'pending']`.
 - Observed `test_postgres_competing_reservations_for_user` passed.
 
-### [test_postgres_concurrent_provider_calls_and_immutable_journal](../tests/test_finance.py#L594)
+### [test_postgres_concurrent_provider_calls_and_immutable_journal](../tests/test_finance.py#L600)
 
 - Inputs and fixtures `system`.
 - Operations `Barrier`, `ThreadPoolExecutor`, `add_rule`, `barrier.wait`, `credit`, `db.session`, `db.session.begin`, `finance.execute`, `finance.transfer_for_dispatch`, `os.getenv`, `os.getenv('TEST_DATABASE_URL', '').startswith`, `pool.map`, `pytest.mark.skipif`, `pytest.raises`, `range`, `select`, `select(TransferIntent).where`, `session.execute`, `session.scalar`, `sorted`, `update`, `update(Journal).where`, `update(Journal).where(Journal.user_id == user).values`.
 - Expected checks `sorted(pool.map(claim, range(2))) == [False, True]` · `pytest.raises(DBAPIError, match='append-only')`.
 - Observed `test_postgres_concurrent_provider_calls_and_immutable_journal` passed.
 
-### [test_postgres_refund_races_execution_and_remains_immutable](../tests/test_finance.py#L615)
+### [test_postgres_refund_races_execution_and_remains_immutable](../tests/test_finance.py#L621)
 
 - Inputs and fixtures `system`.
 - Operations `Barrier`, `ThreadPoolExecutor`, `add_rule`, `barrier.wait`, `credit`, `db.session.begin`, `execution_future.result`, `finance.balance`, `finance.execute`, `os.getenv`, `os.getenv('TEST_DATABASE_URL', '').startswith`, `pool.submit`, `pytest.mark.skipif`, `pytest.raises`, `refund`, `refund_future.result`, `session.execute`, `update`, `update(PayInRefund).where`, `update(PayInRefund).where(PayInRefund.id == reversal.id).values`.
 - Expected checks `(balance['available_kobo'], balance['reserved_kobo'], balance['status']) == (0, 13000, 'frozen')` · `reversal.unreconciled_kobo == 5000` · `result == 'failed'` · `(balance['available_kobo'], balance['reserved_kobo'], balance['status']) == (8000, 0, 'active')` · `reversal.unreconciled_kobo == 0` · `pytest.raises(DBAPIError, match='append-only')`.
 - Observed `test_postgres_refund_races_execution_and_remains_immutable` passed.
 
-### [test_operator_redrive_of_ambiguous_transfer_never_submits_again](../tests/test_finance.py#L647)
+### [test_operator_redrive_of_ambiguous_transfer_never_submits_again](../tests/test_finance.py#L653)
 
 - Inputs and fixtures `system`, `monkeypatch`.
 - Operations `Job.reference.startswith`, `Transfer`, `add_rule`, `credit`, `db.session`, `db.session.begin`, `finance.balance`, `finance.configure_cycle`, `finance.execute`, `finance.get_transfer`, `finance.transfer_for_dispatch`, `monkeypatch.setattr`, `pytest.raises`, `runtime._transfer`, `runtime.request_transfer_reconciliation`, `select`, `select(CollectionAccount).where`, `select(Job).where`, `select(TransferIntent).where`, `session.scalar`, `session.scalars`, `session.scalars(select(Job).where(Job.kind == 'transfer_verify', Job.reference.startswith(f'{reference}:'))).one`, `session.scalars(select(TransferIntent).where(TransferIntent.execution_id == execution.id)).one`, `verified.append`.
 - Expected checks `verified == [reference]` · `finance.get_transfer(reference).status == 'settled'` · `finance.balance(user)['reserved_kobo'] == 0` · `pytest.raises(FinanceError, match='transfer_not_eligible_for_reconciliation')`.
 - Observed `test_operator_redrive_of_ambiguous_transfer_never_submits_again` passed.
 
-### [test_refund_batch_rolls_back_if_total_exceeds_verified_original](../tests/test_finance.py#L689)
+### [test_refund_batch_rolls_back_if_total_exceeds_verified_original](../tests/test_finance.py#L695)
 
 - Inputs and fixtures `system`.
 - Operations `credit`, `db.session`, `finance.balance`, `finance.record_pay_in_refunds`, `pytest.raises`, `select`, `select(PayInRefund).where`, `session.scalar`, `sum`, `timedelta`, `uuid4`.
 - Expected checks `finance.balance(user)['available_kobo'] == 100000` · `sum((refund.available_debit_kobo for refund in posted)) == 90000` · `finance.balance(user)['available_kobo'] == 10000` · `session.scalar(select(PayInRefund).where(PayInRefund.pay_in_id == deposited.id)) is None` · `pytest.raises(FinanceError, match='pay_in_refund_exceeds_original')`.
 - Observed `test_refund_batch_rolls_back_if_total_exceeds_verified_original` passed.
 
-### [test_execution_preview_uses_priority_without_reserving](../tests/test_finance.py#L710)
+### [test_execution_preview_uses_priority_without_reserving](../tests/test_finance.py#L716)
 
 - Inputs and fixtures `system`.
 - Operations `add_rule`, `all`, `credit`, `db.session.begin`, `finance.balance`, `finance.execute`, `finance.preview_execution`, `select`, `select(SplitRule).where`, `session.scalar`.
-- Expected checks `[row['status'] for row in preview['rules']] == ['skipped', 'selected']` · `all((row['transfer_intent_id'] is None for row in preview['rules']))` · `finance.balance(user)['reserved_kobo'] == 0` · `execution.allocated_kobo == preview['allocation_kobo']`.
+- Expected checks `[row['status'] for row in preview['rules']] == ['skipped', 'selected']` · `all((row['transfer_intent_id'] is None for row in preview['rules']))` · `finance.balance(user)['reserved_kobo'] == 0` · `preview['rules'][1]['fee_reserve_kobo'] == 4000` · `preview['rules'][1]['destination']['account_last_four'] == '0002'` · `execution.allocated_kobo == preview['allocation_kobo']`.
 - Observed `test_execution_preview_uses_priority_without_reserving` passed.
 
-### [test_receipt_totals_track_postings_and_later_reversal](../tests/test_finance.py#L727)
+### [test_confirmed_preview_rejects_material_change_without_financial_writes](../tests/test_finance.py#L735)
+
+- Inputs and fixtures `system`, `change`.
+- Operations `add_rule`, `credit`, `db.session`, `db.session.begin`, `finance.balance`, `finance.execute`, `finance.preview_execution`, `pytest.mark.parametrize`, `pytest.raises`, `select`, `select(Execution).where`, `select(SplitRule).where`, `select(TransferIntent).where`, `session.get`, `session.scalar`, `timedelta`.
+- Expected checks `finance.balance(user) == before` · `session.scalar(select(Execution).where(Execution.user_id == user)) is None` · `session.scalar(select(TransferIntent).where(TransferIntent.user_id == user)) is None` · `pytest.raises(FinanceError, match='split_preview_stale')`.
+- Observed `test_confirmed_preview_rejects_material_change_without_financial_writes[rule]` passed, `test_confirmed_preview_rejects_material_change_without_financial_writes[balance]` passed, `test_confirmed_preview_rejects_material_change_without_financial_writes[destination]` passed, `test_confirmed_preview_rejects_material_change_without_financial_writes[fee]` passed.
+
+### [test_concurrent_confirmations_replay_one_idempotent_execution](../tests/test_finance.py#L762)
+
+- Inputs and fixtures `system`, `monkeypatch`.
+- Operations `Barrier`, `ThreadPoolExecutor`, `add_rule`, `barrier.wait`, `credit`, `datetime.now`, `db.session`, `finance.execute`, `finance.preview_execution`, `first.result`, `len`, `monkeypatch.setattr`, `os.getenv`, `os.getenv('TEST_DATABASE_URL', '').startswith`, `pool.submit`, `pytest.mark.skipif`, `pytest.raises`, `second.result`, `select`, `select(Execution).where`, `session.scalars`, `session.scalars(select(Execution).where(Execution.user_id == user)).all`, `timedelta`.
+- Expected checks `replay.id == first.result()` · `first.result() == second.result()` · `len(session.scalars(select(Execution).where(Execution.user_id == user)).all()) == 1` · `pytest.raises(FinanceError, match='idempotency_conflict')`.
+- Observed `test_concurrent_confirmations_replay_one_idempotent_execution` passed.
+
+### [test_legacy_idempotency_replay_does_not_require_new_preview](../tests/test_finance.py#L793)
+
+- Inputs and fixtures `system`.
+- Operations `add_rule`, `credit`, `finance.execute`.
+- Expected checks `replay.id == first.id`.
+- Observed `test_legacy_idempotency_replay_does_not_require_new_preview` passed.
+
+### [test_unused_preview_expires_before_any_reservation](../tests/test_finance.py#L802)
+
+- Inputs and fixtures `system`, `monkeypatch`.
+- Operations `add_rule`, `credit`, `datetime.now`, `db.session`, `finance.balance`, `finance.execute`, `finance.preview_execution`, `monkeypatch.setattr`, `pytest.raises`, `select`, `select(Execution).where`, `session.scalar`, `timedelta`.
+- Expected checks `finance.balance(user)['available_kobo'] == 10000` · `session.scalar(select(Execution).where(Execution.user_id == user)) is None` · `pytest.raises(FinanceError, match='split_preview_stale')`.
+- Observed `test_unused_preview_expires_before_any_reservation` passed.
+
+### [test_receipt_totals_track_postings_and_later_reversal](../tests/test_finance.py#L822)
 
 - Inputs and fixtures `system`, `provider_status`.
 - Operations `add_rule`, `credit`, `db.session`, `execution_receipt_totals`, `finance.apply_transfer_status`, `finance.balance`, `finance.execute`, `finance.transfer_for_dispatch`, `int`, `len`, `list`, `pytest.mark.parametrize`, `receipt_totals`, `select`, `select(Job).where`, `select(TransferIntent).where`, `session.scalar`, `session.scalars`, `session.scalars(select(Job).where(Job.kind == 'notify', Job.reference == f'transfer:{payout.id}:receipt')).all`.
@@ -515,12 +557,19 @@ Implementation imports `scripts`.
 - Expected checks `code is None` · `reply.split()[1] == status` · `b'code=one' not in reply`.
 - Observed `test_recovery_rejects_unexpected_callback[/auth/callback?code=one-example.test-404]` passed, `test_recovery_rejects_unexpected_callback[/elsewhere?code=one-127.0.0.1:8765-404]` passed, `test_recovery_rejects_unexpected_callback[http://example.test/auth/callback?code=one-127.0.0.1:8765-404]` passed, `test_recovery_rejects_unexpected_callback[/auth/callback?code=one&code=-127.0.0.1:8765-400]` passed.
 
-### [test_configured_recovery_uses_pkce_and_does_not_print_secrets](../tests/test_password_recovery.py#L51)
+### [test_recovery_provider_error_is_sanitized_and_does_not_capture_code](../tests/test_password_recovery.py#L51)
 
-- Inputs and fixtures `monkeypatch`, `capsys`.
-- Operations `base64.urlsafe_b64encode`, `base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip`, `capsys.readouterr`, `challenge.decode`, `client`, `hashlib.sha256`, `hashlib.sha256(verifier.encode()).digest`, `httpx.MockTransport`, `httpx.Response`, `json.loads`, `monkeypatch.setattr`, `pytest.fail`, `recovery.run`, `request.url.params.get`, `requests.append`, `str`, `verifier.encode`.
-- Expected checks `requests == [('POST', '/auth/v1/recover', None), ('POST', '/auth/v1/token', 'pkce'), ('PUT', '/auth/v1/user', None), ('POST', '/auth/v1/token', 'password'), ('GET', '/api/v1/me', None)]` · `str(request.url) == recovery.HOSTED_IDENTITY` · `request.headers['Authorization'] == f'Bearer {sign_in_token}'` · `'apikey' not in request.headers` · `value not in output` · `address == ('127.0.0.1', 8765)` · `handler is recovery.Callback` · `request.headers['apikey'] == publishable_key` · `request.url.params['redirect_to'] == recovery.REDIRECT_URL` · `payload == {'email': email, 'code_challenge': challenge.decode(), 'code_challenge_method': 's256'}` · `payload == {'auth_code': callback_code, 'code_verifier': verifier}` · `request.headers['Authorization'] == f'Bearer {recovery_token}'` · `payload == {'password': password}` · `payload == {'email': email, 'password': password}`.
-- Observed `test_configured_recovery_uses_pkce_and_does_not_print_secrets` passed.
+- Inputs and fixtures set up in the test body.
+- Operations `invoke_callback`.
+- Expected checks `code is None` · `b'400 Bad Request' in reply` · `b'Supabase rejected the recovery link as invalid or expired.' in reply` · `b'private-fixture-detail' not in reply` · `b'unexpected-fixture-code' not in reply`.
+- Observed `test_recovery_provider_error_is_sanitized_and_does_not_capture_code` passed.
+
+### [test_configured_recovery_uses_pkce_and_does_not_print_secrets](../tests/test_password_recovery.py#L64)
+
+- Inputs and fixtures `monkeypatch`, `capsys`, `verify_previous`.
+- Operations `base64.urlsafe_b64encode`, `base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip`, `capsys.readouterr`, `challenge.decode`, `client`, `expected.insert`, `hashlib.sha256`, `hashlib.sha256(verifier.encode()).digest`, `httpx.MockTransport`, `httpx.Response`, `json.loads`, `len`, `monkeypatch.setattr`, `payload.get`, `pytest.fail`, `pytest.mark.parametrize`, `recovery.run`, `request.url.params.get`, `requests.append`, `str`, `verifier.encode`.
+- Expected checks `requests == expected` · `str(request.url) == recovery.HOSTED_IDENTITY` · `request.headers['Authorization'] == f'Bearer {sign_in_token}'` · `'apikey' not in request.headers` · `'Sign in with previous password before recovery: HTTP 200' in output` · `'Sign in with previous password after recovery: HTTP 400' in output` · `value not in output` · `address == ('127.0.0.1', 8765)` · `handler is recovery.Callback` · `request.headers['apikey'] == publishable_key` · `request.url.params['redirect_to'] == recovery.REDIRECT_URL` · `payload == {'email': email, 'code_challenge': challenge.decode(), 'code_challenge_method': 's256'}` · `payload == {'auth_code': callback_code, 'code_verifier': verifier}` · `request.headers['Authorization'] == f'Bearer {recovery_token}'` · `payload == {'password': password}` · `payload == {'email': email, 'password': password}` · `verify_previous and payload['email'] == email`.
+- Observed `test_configured_recovery_uses_pkce_and_does_not_print_secrets[False]` passed, `test_configured_recovery_uses_pkce_and_does_not_print_secrets[True]` passed.
 
 ## test_prembly.py
 
