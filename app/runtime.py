@@ -143,28 +143,25 @@ def _hepaid_transfer(service, intent, *, dispatch):
     reference = intent.provider_reference
     wallet = intent.provider_wallet_reference
     destination = intent.destination_snapshot
-    code = wallet or f'{destination["bank_code"]}:{destination["account_number"]}'
+    if wallet:
+        # Wallet lookup currently lacks verified finality and fee evidence.
+        raise FinanceError("wallet_credit_confirmation_unavailable")
+    code = f'{destination["bank_code"]}:{destination["account_number"]}'
     if dispatch and intent.status == "queued":
         if provider.available_ngn() < intent.amount_kobo + intent.fee_kobo:
             raise FinanceError("provider_balance_insufficient")
-        name = None if wallet else provider.resolve_name(destination["bank_code"], destination["account_number"])
+        name = provider.resolve_name(destination["bank_code"], destination["account_number"])
         intent, send = service.transfer_for_dispatch(reference, provider_recipient_code=code)
-        if send and wallet:
-            provider.credit_wallet(wallet, reference, intent.amount_kobo)
-        elif send:
+        if send:
             provider.send_transfer(reference, intent.amount_kobo, destination["bank_code"],
                                    destination["account_number"], name)
-    if wallet:
-        row = provider.get_wallet_credit(reference)
-        actual_code, status, fee = _text(row, "wallet"), "success", 0
-    else:
-        row = provider.get_transfer(reference)
-        recipient = _object(row.get("recipient"))
-        actual_code = f'{_text(recipient, "bankCode")}:{_text(recipient, "accountNumber")}'
-        status = {"Succeeded": "success", "Failed": "failed", "Reversed": "reversed",
-                  "Pending": "pending", "Processing": "pending"}.get(row.get("status"), "unknown")
-        # HePaid documents a definitively failed transfer returning both principal and fee.
-        fee = 0 if status == "failed" else _integer(row, "fee")
+    row = provider.get_transfer(reference)
+    recipient = _object(row.get("recipient"))
+    actual_code = f'{_text(recipient, "bankCode")}:{_text(recipient, "accountNumber")}'
+    status = {"Succeeded": "success", "Failed": "failed", "Reversed": "reversed",
+              "Pending": "pending", "Processing": "pending"}.get(row.get("status"), "unknown")
+    # HePaid documents a definitively failed transfer returning both principal and fee.
+    fee = 0 if status == "failed" else _integer(row, "fee")
     if actual_code != code:
         raise FinanceError("transfer_recipient_mismatch")
     result = service.apply_transfer_status(reference, status=status, currency="NGN", amount_kobo=_integer(row, "amount", 1),
@@ -296,16 +293,16 @@ def _hepaid_funding_event(db, event):
         fee = 0
     if row["feeBearer"] == "Organization" and amount != amount_paid:
         raise FinanceError("deposit_details_mismatch")
-    if fee >= amount_paid or provider.available_ngn() < amount_paid - fee:
-        raise FinanceError("deposit_funding_unconfirmed")
-    finance(db).record_pay_in(
-        provider="hepaid", provider_account_id=account_id, provider_reference=event.provider_reference,
-        amount_kobo=amount_paid, fee_kobo=fee, currency="NGN",
-        received_at=datetime.fromisoformat(_text(row, "paidAt")),
-    )
+    # A pooled merchant balance does not identify the credit for this deposit.
+    # Keep the event available for reconciliation until that linkage is supported.
+    raise FinanceError("deposit_funding_unconfirmed")
 
 def drain(db, limit=1):
-    jobs = claim_jobs(db, limit=limit, lease_seconds=120)
+    probe_mode = os.getenv("DISPATCH_PROBE_ONLY", "0")
+    if probe_mode not in {"0", "1"}:
+        raise FinanceError("dispatcher_probe_mode_unconfigured")
+    kinds = ("scheduler_probe",) if probe_mode == "1" else None
+    jobs = claim_jobs(db, kinds=kinds, limit=limit, lease_seconds=120)
     for job in jobs:
         code = None
         delay = None
@@ -322,7 +319,7 @@ def drain(db, limit=1):
                 _notify(db, job)
             elif job.kind == "auto_execute":
                 finance(db).execute(UUID(job.payload["user_id"]), cycle_id=UUID(job.payload["cycle_id"]), automatic=True)
-            else:
+            elif job.kind != "scheduler_probe":
                 raise FinanceError("unknown_job_kind")
         except FinanceError as error:
             if error.code not in {"cycle_already_executed", "already_executed"}:

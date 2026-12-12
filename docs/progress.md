@@ -82,3 +82,151 @@ The candidate corrected the local sandbox secret. The CLI independently loaded i
 ### Genuine Supabase-issued session
 
 Candidate-reported password grant succeeded with a 3,600-second access token. The local API independently accepted the actual Supabase ES256 JWT after live JWKS validation and verified its issuer, audience, subject and expiry. Absent, altered and expiry cases returned 401. The expiration test advanced the verifier clock past the unmodified signed token's expiration. A wrong issuer or audience also returned 401. The session successfully read its own wallet, a foreign wallet returned 404 and the admin overview returned 403. Real Prembly verification through the same session persisted both stage references and retained the finance eligibility gates. No email was sent and no money moved. PostgreSQL regression passed 103 tests with one TestClient deprecation warning. Hosted repeat, refresh, password recovery and delivered confirmation mail remain unverified.
+
+
+## First Vercel Production verification
+
+December 11, 2026. The candidate reported a successful 21-second Production deployment, FastAPI automatic detection, root `./`, defaults for build and output, and 11 Production-only variables. The public HTTPS origin responded directly to probes.
+
+| Probe | HTTP | Observed result |
+| --- | --- | --- |
+| GET `/health` | 200 | Application returned `{"status":"ok"}`. |
+| GET `/ready` | 200 | Function completed its PostgreSQL `SELECT 1` on all three probes. |
+| GET `/docs` | 200 | Returned Swagger UI HTML. |
+| GET `/openapi.json` | 200 | Full JSON equality with `docs/openapi.json`, 40 paths on each side. |
+| GET `/api/v1/me`, missing and expired access token | 401 | Both requests returned the authentication error. |
+| POST collection provisioning, split execution and split preview without authentication | 401 | All were rejected before their handlers. |
+| POST internal dispatch without authentication | 503 | Code returns 503 before credential comparison when dispatch configuration is missing or empty. |
+| POST unsigned HePaid callback | 503 | Adapter unavailable before signature validation. Signed delivery and invalid-signature handling still need hosted credentials. |
+
+A separate read-only connection using the restricted runtime credential reached PostgreSQL 17.12 through the Transaction Pooler and read revision `0005`. The login matched the expected runtime role, lacked superuser, create-database, create-role and bypass-RLS attributes, and lacked CREATE on public. Public readiness checks database access from the deployment. The separate SQL check establishes the privileges of the prepared credential.
+
+Health samples took 345–955 ms and readiness took 600–1,993 ms. These client timings and cache headers do not measure function initialization or connection reuse. HTTP probes establish basic runtime compatibility. Exact deployed Python patch version, source revision, internal errors and initialization metrics require access to the Vercel deployment dashboard. The first request in the sandboxed terminal failed DNS resolution. The approved network execution reached the deployment and returned HTTPS responses.
+
+
+To associate live traffic with the database role, a read-only observer measured normalized readiness statements in `pg_stat_statements`. The runtime login was denied access to the extensions schema. The migration login could read the counters without changing any grants or schema. An idle control increased no counter. One successful hosted request increased the restricted role count by one, and three more increased it by three. Counters for other roles stayed unchanged. The runtime DSN required TLS. At this checkpoint the hosted database had no wallet rows and no PaySplit profile yet for the approved Supabase subject.
+
+
+### Vercel dashboard and concurrency follow-up
+
+The candidate inspected the Hobby Production dashboard and reported Ready on `main` at `eddedf2`, matching local Git commit `eddedf21ca4033ba0cb9a6f903367e4378d4fb23`. The build selected Python 3.14 from `.python-version` on `x86_64-unknown-linux-gnu`, with Vercel CLI 68.9.0 and uv 0.13.9. It created the virtual environment, installed `requirements.txt`, and compiled bytecode. The candidate saw no build errors, a 10-second build, a 20-second dashboard deployment duration and a 24.47 MB build cache. The initial 21-second estimate came from the first report.
+
+In the inspected 30-minute Production log window the candidate saw one Info event and zero warnings, errors or fatal events. The Info event showed an outbound Supabase Auth JWKS GET returning HTTP/1.1 200 during an identity request. This establishes hosted key retrieval. A currently valid customer JWT, owned-resource and administrator policies still require direct verification.
+
+Four concurrent HTTPS readiness requests all returned 200 in 3,956–4,524 ms. Two subsequent-in-session batches using fresh clients returned 200 for health in 570–808 ms and readiness in 877–982 ms. The separate initial serial samples appear above. No pool failure surfaced in this small burst. Pool saturation, connection reuse and cold starts require platform metrics. No measured duration in this record is a confirmed cold start.
+
+The focused local API, administrator, webhook, Prembly and email regression run reported 38 passed with one Starlette TestClient deprecation warning. The sandboxed TestClient invocation stalled. An approved execution of the same focused tests outside that environment completed. The regression uses controlled data and provider responses.
+
+
+### Hosted Supabase session and Prembly sandbox evidence
+
+The candidate refreshed the authorized sandbox user's Supabase session in the ignored local environment. The hosted API returned HTTP 200 for identity, dashboard, wallet list, balances and notifications with that genuine token. An altered signature returned 401. The customer received 403 for both administrator overview and a valid-shaped administrator salary-test request. An owned empty wallet returned 201 on creation, 200 on read and 204 on archive. A separate empty wallet seeded for a synthetic second PaySplit owner was live during the customer request and returned 404. That wallet was archived after the test. The synthetic owner remains as a test record and has no Supabase session.
+
+| Hosted operation | HTTP | Observed result |
+| --- | --- | --- |
+| GET `/api/v1/kyc` before verification | 200 | Unverified and no tier. |
+| POST `/api/v1/split-executions/preview` before verification | 403 | `kyc_required`. |
+| POST `/api/v1/kyc?identity_kind=bvn` | 202 | Prembly sandbox reported verified. |
+| GET `/api/v1/kyc` after verification | 200 | Verified at `sandbox_verified`. |
+| POST `/api/v1/split-executions/preview` after verification | 503 | `kyc_tier_limit_unconfigured`. |
+| POST `/api/v1/split-executions` with a nonexistent cycle | 404 | `cycle_not_found`. |
+| POST `/api/v1/wallets/{id}/provider-account` | 503 | `provider_savings_unconfigured`. |
+| POST `/api/v1/collection-account` with verified user | 503 | `provider_configuration_missing`. |
+
+The restricted runtime SQL connection observed the committed Prembly check, one completed evidence job with distinct fields for BVN face-bound identity and liveness references, and one queued `kyc_verified` notification job. No notification delivery row existed yet. Before and after the probes the scoped user had zero collection accounts, executions, journals and transfer intents. The hosted collection, journal and transfer totals were also zero at the final read. No real money or identity data was used.
+
+Prembly uses the vendor's synthetic BVN and public image fixture. The adapter performs two provider calls, one liveness and one combined BVN and face-match operation. The NIN option, authenticated administrator-only feature switch, actual email delivery, signed provider callbacks and scheduler recovery remain separate verification items.
+
+
+## HePaid integration handoff and local root route
+
+The official HePaid Markdown documentation linked to the Test Console, whose landing page returned HTTP 200. The test product read again accepted the privately configured secret. The provider's published simulator example expressly refers to test Wema wallets. Support for the specific dedicated virtual account, candidate access, fixture values, fee schedule, approved tier cap, callback and settlement remain unverified. The ordered [candidate checklist](HEPAID_FEASIBILITY.md#candidate-checklist-for-the-first-hosted-hepaid-settlement) specifies the evidence and handoffs.
+
+The new local `GET /` returns HTML with PaySplit's name and relative links to documentation, health and readiness. A test exercises it with no database or Auth configuration and checks the response content type and OpenAPI representation. Regenerated OpenAPI contains 41 paths. Production remains on the earlier revision pending publication approval.
+
+Local pytest completed with 97 passed, six PostgreSQL-only tests skipped, and one Starlette TestClient deprecation warning. Docker Desktop's Linux engine was unavailable, so no disposable PostgreSQL suite ran in this pass. The separate existing restricted-runtime check passed against hosted Supabase, including exact grants, synthetic ledger and lease checks in a rolled-back transaction, no retained rehearsal rows and dispatcher authentication with an injected dry-run handler. The suite exercised expired-lease replacement and stale-worker fencing. No hosted scheduler dispatch was executed.
+
+A live ZeptoMail probe returned 220 for STARTTLS and 235 for authentication with no message submitted. Supabase Auth settings returned 200 with email enabled. An invalid refresh request and a password recovery request without a recipient each returned 400 with `validation_failed`. A read-only query found one completed KYC evidence job and one queued notification, with no payment work in the queue. Genuine refresh and recovery delivery await the approved session and inbox.
+
+
+### Verified Supabase refresh and email hold
+
+Candidate privately supplied an authorized, unused refresh token and corresponding access token. Hosted identity returned 200 before the grant. Supabase refresh returned 200, both tokens changed, and the replacement access token returned 200 for the same PaySplit user. Supabase subject and session ID stayed the same and expiry advanced. Both replacements were saved atomically in the ignored `.env` with permissions 0600. Git tracking and Vercel exclusions were checked. No credentials or identity values were logged. No prior-token replay was performed.
+
+The candidate has a separate deliverable inbox. The existing synthetic user's mailbox is undeliverable. Sender authorization and the recovery redirect allowlist are unconfirmed. No email was sent and the existing KYC notification remains held. There is no PaySplit API recovery callback. A proposed exact loopback callback and Supabase dashboard steps are documented in [provider setup](PROVIDER_SETUP.md#recovery-redirect-and-test-user-setup).
+
+The focused HePaid adapter, flow, provisioning and webhook suite passed 12 tests, with one PostgreSQL-only provisioning race skipped and one known Starlette TestClient warning. Both recovery CLIs loaded and accepted the help flag. No operator recovery command changed hosted data and no provider write ran.
+
+
+### Publication preflight on PostgreSQL 18
+
+Reloaded both current private token entries and ran a single genuine refresh. Baseline and post-refresh hosted identity returned 200. Supabase returned 200, both tokens rotated, expiry advanced, and the same Supabase session and PaySplit user were observed. Replaced both values atomically in ignored local storage.
+
+Docker was unavailable in the prior pass. This pass extracted Ubuntu PostgreSQL 18.7 packages and runtime libraries into a temporary directory. The initial SQL_ASCII cluster caused Psycopg to return bytes for the server version, which SQLAlchemy rejected. A fresh UTF-8 cluster on an owner-only Unix socket resolved this. The test database was disposable and had no TCP listener. `alembic upgrade head` and `alembic check` succeeded. The complete suite reported 103 passed, zero skips and one existing Starlette TestClient warning. All six PostgreSQL-only cases ran. The disposable server was stopped.
+
+Hosted dispatch returned 503 with missing and intentionally invalid authorization. The deployed handler checks dispatch configuration before examining the bearer value. The probes did not start work. The GitHub workflow API returned 200, state active, and zero runs. The read-only hosted queue check found one completed KYC evidence row and one queued notification. The local recovery harness bound the proposed callback URL and passed a synthetic callback test without emailing anyone. Supabase redirect allowlisting, sender authorization and real recovery delivery remain separate pending checks. No publication commit or deployment was made.
+
+### Payment provider fallback feasibility
+
+The candidate reported lack of access to the HePaid organizer console. The Flutterwave v4 signup landing responded 200 and it is the leading independent sandbox candidate. Paystack balance returned 200. DVA listing, providers and an incomplete Test Bank creation validation probe returned the same explicit feature entitlement 403. Monnify documents reserved-account simulation and unsigned Sandbox notifications. The mocked Flutterwave preflight used the documented OAuth endpoint and two sandbox read routes. Candidate OAuth and all financial results remain unverified. [Comparison and next actions](PAYMENT_FALLBACK.md)
+
+
+### Flutterwave candidate sandbox provisioning
+
+The candidate observed that HePaid Test Console self-signup is closed. The organizer console remains unavailable and further HePaid investigation is paused. Candidate Flutterwave v4 credentials were detected privately. The sandbox OAuth exchange, customer list and NGN available balance read succeeded. Provisioned one synthetic customer and reusable NGN static account with the vendor’s test identity example, zero amount and stable idempotency keys. Authenticated account read-back matched the customer and merchant reference. Same-key replay returned the original account. The initial and final available balance matched and linked charges were zero. No salary funds or payout activity occurred. The Flutterwave adapter remains outside the running financial path while static simulation, signed delivery, wallet linkage and payout policy are pending. [Evidence and gates](PAYMENT_FALLBACK.md#observed-dedicated-account-proof)
+
+The complete PostgreSQL 18.7 regression after the Flutterwave provisioning change passed 112 tests with zero skips. Alembic reported no schema drift. The existing Starlette TestClient deprecation warning remains.
+
+### Published Flutterwave evidence-only receiver
+
+Published `8458ed41496ad12993bfd5f78bf9d1c2ecab06da` to main with only the four approved receiver and test paths. No private notes or credentials were included. The staged Gitleaks and exact configured-value scans passed. Nineteen tests passed against the exact staged snapshot. The complete local PostgreSQL regression passed 113 tests with zero skips, one existing warning and no schema drift. GitHub CI and Vercel reported success. Hosted health and readiness returned 200. Anonymous and expired access tokens returned 401. The Flutterwave receiver returned 503 at its missing signing-secret gate.
+
+The candidate-owned sandbox issued OAuth credentials, returned an NGN available balance and produced a creation-time static VA simulation. The requested 1,500 NGN yielded a 175 NGN charge, unsettled on follow-up, without an available-balance increase. The separate prior static account's charge pointed to a completed settlement record without a corresponding available-balance change. Independent sandbox transfers completed before the latest hold and returned verified FAILED, FAILED and SUCCESSFUL statuses with no available-balance change. No further financial writes were initiated. [Detailed incident and operator checklist](PAYMENT_FALLBACK.md#hosted-flutterwave-receiver-and-observed-sandbox-scenarios)
+
+A subsequent hosted GET returned OpenAPI HTTP 200 and exact JSON equality with the approved commit's published contract. [GitHub CI run](https://github.com/nnamanimerit94/paysplit-backend/actions/runs/48860226050) completed successfully. The unsigned Flutterwave probe still returned 503, and no fresh Supabase token was available at this check.
+
+### Flutterwave configured receiver verification
+
+Candidate-reported manual work completed the random signing secret generation, Vercel Production configuration and redeploy, and the matching Flutterwave Test URL and Secret hash. Live unsigned and incorrect-signature requests each returned 401 instead of 503. Health, readiness, docs and OpenAPI returned 200, and the full hosted OpenAPI still matched the published receiver revision. Anonymous identity returned 401. Supabase refreshed the saved authorized session over HTTP 200 and rotated the credentials privately. Same-session hosted identity, dashboard and KYC returned 200, and customer admin access returned 403.
+
+The documented v4 resend API returned 404 with `1601404` for three existing sandbox resources. The later charge and transfer responses explained that Flutterwave could not find a webhook endpoint. No genuine inbound event or duplicate was observed. The scoped database contained zero provider events, pay-ins, journals, executions and intents, and two existing jobs. Financial counts remained unchanged. No new sandbox transaction was initiated. Candidate confirmation of the matching Test application and approval for a possible creation-time simulation were requested. [Detailed evidence](PAYMENT_FALLBACK.md#hosted-signing-configuration-and-resend-verification)
+
+The final read-only count repeated the zero evidence and financial counts after resend attempts. The scheduler remained at HTTP 503 before any job claim. The local recovery harness again bound the configured loopback address without sending email.
+
+### Approved Flutterwave callback experiments and demo draft
+
+The candidate confirmed that the configured Test URL and Client ID match, the Secret hash is masked, and the dashboard exposes no send or delivery controls. A single approved static creation returned 201 and read back active. The linked charge was succeeded for 175 NGN after the 1,500 NGN scenario input, unsettled with no settlement reference. A resend for that new charge was accepted with 201 but yielded no matching database event. One conditionally approved Test direct transfer with an explicit callback URL returned 201/NEW and read back 200/FAILED with code 0307 for insufficient balance. The provider echoed the exact callback URL. No genuine signed evidence arrived for either operation, including a later read. Available balance stayed at 533,230,881 kobo. No PaySplit financial record or new job appeared. [Exact procedure and evidence](PAYMENT_FALLBACK.md#one-approved-simulation-and-one-conditional-callback-probe)
+
+A fresh hosted demo capture observed 200 for health, readiness, OpenAPI, identity and KYC, 403 for customer admin access and 401 for unsigned Flutterwave. The local captioned draft is 3 minutes 54 seconds, H.264, 1280×720. It uses sanitized evidence summaries and has no narration. It was not uploaded. The no-send recovery harness bound locally and the targeted mail and webhook regression passed 15 tests with one existing warning. Recovery and inbox delivery still require the configured redirect and authorized sender. Hosted scheduler still has no approved due queue to drain.
+
+### Squad sandbox feasibility verification
+
+Current documentation and the sandbox homepage returned 200. Signup returned 403 both with and without a trailing slash. An empty, unauthenticated simulator POST and a deliberately nonexistent control returned the same 401. OPTIONS returned 200 for both. Account list, webhook logs, merchant balance and payout re-query returned 401 without credentials. There is no local Squad sandbox key. The current docs still describe the existing-account simulator, signed virtual-account notifications, ledger balance and transfer read-back. GTBank settlement account, merchant profiling, approved synthetic fixtures and spendable payout linkage remain unresolved. No provider writes or adapter changes were made. [Exact probes and release gates](PAYMENT_FALLBACK.md#squad-endpoint-and-enrollment-verification)
+
+### HePaid API-only reinvestigation
+
+Read-only probes on the supplied key returned HTTP 200 from product, balance and bank-directory endpoints. Product mode was Test and key kind Secret. The NGN available balance was positive and outbound inTransit was zero. No pending-incoming or organization ledger amount was returned. The authorized PaySplit sandbox user had no HePaid collection account, provider-backed wallet, guard or payout intent. No product-wide customer records were read. The official 42-path product OpenAPI had no simulator, organization ledger, or webhook management route. No HePaid write, payment, payout or provider-side verification refresh was invoked. Local fixture-backed regression reported 13 passed, one PostgreSQL-only skip and one existing warning. [Reinvestigation evidence](HEPAID_FEASIBILITY.md#read-only-reinvestigation-after-the-api-only-lead)
+
+The follow-up HePaid read-only run reproduced exact HTTP 200 responses from `GET /v1/product`, `GET /v1/balances` and `GET /v1/banks`. The Test available balance was unchanged and inTransit stayed zero. All authorized sandbox subjects combined had zero HePaid DVA bindings, provider-backed wallet bindings and transfer intents. The versioned public schema again returned 42 paths. The official webhook and transaction verification Markdown both returned 200. The review stayed within the existing read-only scope.
+
+### One approved HePaid DVA creation
+
+Candidate selected HePaid as the primary payment candidate again. Pinned Test product and opening balance returned 200. The existing guard committed and the authorized synthetic owner made one Wema DVA POST, which returned HTTP 422. The local response hook could not decode the unbuffered error body. An authenticated exact-reference GET returned 404 not_found, candidate account binding remained absent, and the guard remained in reconciliation. Aggregate available and in-transit funds and all candidate financial counts were unchanged. No retry, simulator deposit or payout was made. The official simulator example remains wallet-specific. An independent review prepared a polling design and regression plan without code changes. Local recovery bound loopback without email, and 22 focused HePaid, mail and webhook tests passed with one existing warning. [Attempt and operational next steps](HEPAID_FEASIBILITY.md#primary-integration-and-single-approved-dva-attempt)
+
+### HePaid validation diagnostics and fixture investigation
+
+Implemented buffered HePaid error diagnostics with strictly allowlisted response metadata and response correlation IDs. Tests reproduce the original unread-stream hook failure and verify collection after the body is buffered, including redaction of values and unexpected bodies. Independent specialists verified the current Test contract, audited the guard recovery proposal, and checked readiness for the demo, email and scheduler. The request was structurally complete, but the Nigerian identity requirement applies at the provider boundary. No accepted HePaid synthetic fixture or identity-free NGN alternative was established. The previous 422's provider code is unknown. No new provider operation or guard change was made. [Diagnostics, identity and correction template](HEPAID_FEASIBILITY.md#resolving-the-hepaid-creation-rejection)
+
+PostgreSQL 18.7 passed all 116 tests with zero skips, one existing TestClient warning and no schema drift. The no-email loopback recovery bind passed. The 41-path local OpenAPI matched the current application and adds only the local root to the 40-path published contract. Gitleaks on publication candidates found no leaks. The exact-value check first flagged two published local database defaults copied into the local environment. After excluding only those exact template matches, no configured private value was found in candidate files. Restored the demo runbook that had been overwritten with reviewer content, retaining verified hosted fallback guidance. The 3:54 local captioned draft remains available. Actual mail requires sender and inbox approval, plus the recovery redirect allowlist. Hosted scheduler processing needs a controlled queue and dispatch configuration. Nothing was pushed or deployed.
+
+### December 12 email evidence and parallel readiness
+
+At 03:25 Africa/Lagos the candidate observed a genuine Supabase dashboard password recovery email in the new controlled Gmail test inbox. The candidate had configured the exact loopback redirect and created a separate confirmed test user. The displayed sender was PaySplit at the approved organization sender address with subject Reset your password. The dashboard operation used the Site URL fallback. No previous recovery link is reused. Local app configuration selects ZeptoMail and the From mailbox matches the candidate-observed sender. The fresh PKCE update and the separate app delivery await the approved inbox and test password in ignored local configuration.
+
+The final candidate's disposable PostgreSQL 18.7 run reported 123 passed, no skips, one existing warning and no Alembic drift. The local loopback bind passed without sending. A new scheduler probe-only mode confines claims to inert scheduler probes. A regression leaves the old notification untouched, fails closed on invalid probe mode, and processes one overdue probe exactly once. Hosted config, rollout and observed missed-run recovery await approval. The candidate's manual configuration and timings are consolidated in the [publication checklist](deployment.md#final-publication-and-dashboard-checklist).
+
+Final live read-only preflight returned 200 for health, readiness and OpenAPI. The unauthenticated dispatcher remained 503. The hosted queue contained the original HePaid guard in reconciliation, one completed KYC evidence job and one held queued notification. Ledger, execution and transfer-intent totals were zero. The exact-value and Gitleaks scans covered 71 publication candidate files and found no private values or leaks. Git staging remains empty.
+
+## December 12 defensive audit
+
+The isolated PostgreSQL baseline passed 123 cases. The final audit suite passed 126 without skips or failures, including the PostgreSQL-only cases. Alembic detected no drift. The new checks cover JWT rejection and failure-closed HePaid funding/savings decisions. [Security results](SECURITY_TEST_REPORT.md) · [Complete test inventory](TEST_INVENTORY.md) · [Threat model](THREAT_MODEL.md)

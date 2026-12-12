@@ -49,3 +49,33 @@ The selected Prembly adapter uses only provider test credentials, allowlisted Su
 The PRD identifies wallets as internal goals. An internal ledger allocation moves an existing claim on provider-backed funds and creates no salary income. Live custody evidence still requires showing the linked settlement balance and confirming the role brief's expected savings movement. Wallet-to-salary returns (FR-11) are conditional on provider support.
 
 Organizer clarification remains open for the canonical OpenAPI outline, tier names and limits, authoritative salary identification criteria, international market coverage, fee and rounding policy where provider behavior differs, and FR-11. The role brief supplies HePaid and SMTP sandbox access while the general Scope describes candidate-owned provider credentials. The actual ZeptoMail sender authorization is unverified. The sandbox adapter's fixture verification cannot be represented as a production KYC or regulatory decision.
+
+
+### First hosted verification boundary
+
+Use the stable Vercel Production domain for the assessment sandbox with Production-only configuration. The first public deployment matched the published contract. Preserve role separation when investigating hosted activity. Read-only statement counters under the migration login confirmed that the restricted role served readiness, following a permission denial when the runtime role queried the extensions schema. Keep the HePaid callback, verified-tier cap, application SMTP and scheduler dependent on their separate sandbox prerequisites. [Verification](progress.md#first-vercel-production-verification) · [Runbook](deployment.md)
+
+
+### HePaid test product and funding source
+
+Keep the organization-balance virtual-account path used by the implementation. HePaid's documented simulator example describes a Wema wallet. Confirm the separate dedicated-account topology before running the simulator against a PaySplit-issued account. Approval for a wallet topology would be a material integration change. The admin test endpoint records and matches the same provider-confirmed deposit. It has no authority to invent a credit. The approved tier cap and observed fee rule remain explicit gates. [HePaid release checklist](HEPAID_FEASIBILITY.md#candidate-checklist-for-the-first-hosted-hepaid-settlement)
+
+### Payment fallback after the HePaid console blocker
+
+Keep Flutterwave v4 as the leading independent feasibility candidate. Paystack is the smallest code path if its Test Bank entitlement is enabled. Monnify sandbox lacks signed callbacks under the documented contract. Provider access, signed release behavior and a single linked DVA-to-payout run must be confirmed before any routing change. The ledger, KYC gates and both current payment adapters remain in place. [Comparison and acceptance gates](PAYMENT_FALLBACK.md)
+
+The candidate confirmed HePaid self-registration is closed. Suspend further HePaid investigation until access changes, retain its implementation and credentials, and prepare Flutterwave v4 as the approved fallback investigation. Add evidence reads before writes. A wallet balance alone cannot bind a verified charge to payout funds. The running financial path stays gated pending candidate credentials and a linked sandbox result.
+
+Squad remains a documented fallback candidate without verified independent end-to-end eligibility. Unauthenticated middleware responses do not establish simulator availability for an entitled merchant. Obtain sandbox access, fixtures and linked wallet-to-payout evidence before introducing another adapter. [Squad verification](PAYMENT_FALLBACK.md#squad-endpoint-and-enrollment-verification)
+
+HePaid remains viable for API-first provisioning and verification investigation despite console access limits. A positive shared Test balance is provider liquidity and cannot satisfy the salary-funded invariant. Keep the existing topology until the approved simulator rail is known. An authenticated polling option requires an explicit evidence source and assessor approval if signed delivery remains unavailable. [API-only evidence](HEPAID_FEASIBILITY.md#read-only-reinvestigation-after-the-api-only-lead)
+
+### HePaid is primary again
+
+Keep the existing organization-balance DVA topology while the candidate investigates synthetic identity and simulator support. The single authorized create returned 422 and the exact reference returned 404. Preserve the reconciliation guard. Flutterwave remains an unchanged fallback. Treat authenticated polling as a proposed evidence mechanism with explicit provenance and shared financial validation. [Phase outcome](HEPAID_FEASIBILITY.md#primary-integration-and-single-approved-dva-attempt)
+
+For future HePaid HTTP errors, retain the sanitized projection after HTTPX buffers the response. Keep the original candidate guard and historical 422/404 evidence. No corrected operation will be submitted until a HePaid-accepted Test fixture and an explicit guarded transition are approved. [Validation and recovery design](HEPAID_FEASIBILITY.md#resolving-the-hepaid-creation-rejection)
+
+## December 12 defensive audit funding hold
+
+The local worker requires provider-attributable proof of a spendable pay-in before recording a HePaid salary credit. The available merchant balance is shared and supplies no transaction-level confirmation. Provider-backed wallet credits also require verifiable finality and fee fields before submission or settlement. Hold both operations while the evidence is unavailable. Keep existing signed event ingress, bank transfer reconciliation, refund verification and durable audit history.

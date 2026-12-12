@@ -26,3 +26,17 @@ For the allocation walkthrough, ₦600,000 is 60,000,000 kobo. A 10% rule plus f
 ## Handoff evidence
 
 Record the actual base URL, commit SHA, timestamp in Africa/Lagos, completed steps and any blocked steps. Include sanitized callback, pay-in and transfer references only when observed. For scheduler recovery, note a due job that survived a missed tick or restart and show its resulting single settlement. Confirm that the video runs for 3–5 minutes and that secrets and identity data remain outside the frame.
+
+## Verified fallback walkthrough
+
+Use the current 3:54 captioned local draft as an evidence aid. Prepare a candidate-narrated final cut. Keep credentials, tokens, identity numbers and full account references outside the recording.
+
+| Time | Show |
+| --- | --- |
+| 0:00–0:45 | Hosted health, readiness and OpenAPI parity. |
+| 0:45–1:20 | Genuine protected reads, customer admin denial and verified Prembly sandbox KYC. |
+| 1:20–2:10 | Integer-kobo example and PostgreSQL protections backed by local regression. |
+| 2:10–3:20 | The HePaid Test account attempt and the separate Flutterwave evidence. Label the 422 and unmatched balance explicitly. |
+| 3:20–4:00 | Signed inbox design, negative verification, isolated transactional inbox confirmation and unresolved hosted scheduler and salary funding. |
+
+Use the [readiness evidence](progress.md) when updating the script. Show a successful deposit or payout only if it has been independently verified.

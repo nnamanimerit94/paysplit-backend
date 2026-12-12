@@ -17,7 +17,7 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Check `/health`, `/ready`, and `/docs`. The [provider setup guide](docs/PROVIDER_SETUP.md) explains environment variables and sandbox prerequisites. The service accepts Supabase user access tokens. An external client calls Supabase Auth for signup, signin, refresh and recovery. The API fetches public signing keys and verifies user ownership on protected routes.
+Open `/` for links to `/docs`, `/health` and `/ready`. The [provider setup guide](docs/PROVIDER_SETUP.md) explains environment variables and sandbox prerequisites. The service accepts Supabase user access tokens. An external client calls Supabase Auth for signup, signin, refresh and recovery. The API fetches public signing keys and verifies user ownership on protected routes.
 
 ## Verification
 

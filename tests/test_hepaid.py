@@ -1,7 +1,9 @@
+import json
+
 import httpx
 import pytest
 
-from app.hepaid import TEST_BASE_URL, verify_test_product
+from app.hepaid import HePaid, HePaidHTTPError, TEST_BASE_URL, verify_test_product
 from app.providers import ProviderError
 
 
@@ -35,8 +37,6 @@ def test_hepaid_probe_does_not_accept_a_live_product_response():
 
 
 def test_hepaid_collection_recovery_only_reads_exact_test_reference_and_customer():
-    from app.hepaid import HePaid
-
     record = {
         "id": "provider-account", "reference": "paysplit-va-fixture",
         "mode": "Test", "status": "Active", "currency": "NGN",
@@ -59,3 +59,50 @@ def test_hepaid_collection_recovery_only_reads_exact_test_reference_and_customer
         record["mode"] = "Live"
         with pytest.raises(ProviderError):
             provider.verify_collection_account("paysplit-va-fixture", "fixture", "fixture@example.test")
+
+
+def test_hepaid_error_reads_after_httpx_hook_and_logs_only_allowlisted_diagnostics(caplog):
+    correlation = "88eb746e-a58f-4906-8d97-95d055e01cf9"
+    private = "fixture@example.test"
+    supplied_secret = "hp_test_sk_fixture"
+    payload = {"success": False, "error": {
+        "code": "validation_failed", "message": f"Invalid identity for {private}",
+        "details": {"identity.number": [private], "customer.email": [private], private: supplied_secret},
+    }}
+
+    def reply(request):
+        assert request.method == "POST"
+        return httpx.Response(422, stream=httpx.ByteStream(json.dumps(payload).encode()), headers={
+            "X-Request-ID": correlation, "X-Correlation-ID": supplied_secret,
+        })
+
+    hook_calls = []
+    def hook(response):
+        hook_calls.append(response.status_code)
+        with pytest.raises(httpx.ResponseNotRead):
+            response.json()
+
+    with httpx.Client(transport=httpx.MockTransport(reply), event_hooks={"response": [hook]}) as client:
+        with pytest.raises(HePaidHTTPError) as caught:
+            HePaid(supplied_secret, client=client).call("POST", "/virtual-accounts", key="fixture")
+
+    assert hook_calls == [422]
+    error = caught.value
+    assert error.status_code == 422
+    assert error.response_body == {
+        "code": "validation_failed", "validation_fields": ["customer.email", "identity.number"],
+    }
+    assert error.correlation_ids == {"x-request-id": correlation}
+    assert correlation in caplog.text
+    assert "validation_failed" in caplog.text
+    assert private not in caplog.text and supplied_secret not in caplog.text
+    assert str(error) == "HePaid request failed"
+
+
+@pytest.mark.parametrize("body", [b"<html>private fixture</html>", b'{"error":{"code":"hp_test_sk_private"}}'])
+def test_hepaid_error_omits_unrecognized_or_unstructured_body(body, caplog):
+    transport = httpx.MockTransport(lambda _: httpx.Response(422, content=body))
+    with httpx.Client(transport=transport) as client, pytest.raises(HePaidHTTPError) as caught:
+        HePaid("hp_test_sk_fixture", client=client).call("GET", "/product")
+    assert caught.value.response_body == {"code": None, "validation_fields": []}
+    assert "private" not in caplog.text

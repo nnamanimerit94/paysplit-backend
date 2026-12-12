@@ -70,6 +70,13 @@ def test_health_readiness_and_openapi(client):
     assert schema["paths"]["/api/v1/webhooks/{provider_name}"]["post"].get("security") is None
     assert "/api/v1/internal/dispatch" not in schema["paths"]
     with TestClient(create_app(Settings(database_url="", supabase_url="", cors_origins=""))) as no_db:
+        index = no_db.get("/")
+        assert index.status_code == 200
+        assert index.headers["content-type"].startswith("text/html")
+        assert "<h1>PaySplit API</h1>" in index.text
+        for path in ("/docs", "/health", "/ready"):
+            assert f'href="{path}"' in index.text
+        assert "text/html" in schema["paths"]["/"]["get"]["responses"]["200"]["content"]
         assert no_db.get("/health").status_code == 200
         assert no_db.get("/ready").status_code == 503
 
@@ -98,6 +105,20 @@ def test_missing_and_invalid_signature_are_rejected(client, headers):
     changed = ("A" if signature[0] != "A" else "B") + signature[1:]
     response = client.get("/api/v1/me", headers={"Authorization": ".".join([head, payload, changed])})
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize("token_kind", ["malformed", "unknown_key", "unsupported_algorithm"])
+def test_invalid_jwt_headers_reject_without_disclosing_token(client, signing_key, token_kind):
+    if token_kind == "malformed":
+        token = "malformed-fixture-token"
+    elif token_kind == "unknown_key":
+        token = jwt.encode({}, signing_key, "ES256", headers={"kid": "unrecognized-fixture"})
+    else:
+        token = jwt.encode({}, "a" * 32, "HS256", headers={"kid": "fixture"})
+    response = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert token not in response.text
 
 
 def test_key_service_outage_fails_closed(client, headers, monkeypatch):
@@ -276,3 +297,36 @@ def test_history_downloads_and_receipts_enforce_owner(client, headers):
     assert owner_export.headers["content-disposition"] == 'attachment; filename="paysplit-transactions.json"'
     assert any(item["reference"] == "history-fixture" for item in owner_export.json()["items"])
     assert client.get(export, headers=other).json()["items"] == []
+
+
+def test_hosted_dispatch_probe_leaves_held_work_and_recovers_missed_tick(client, monkeypatch):
+    secret = "local-dispatch-fixture-" + "a" * 24
+    monkeypatch.setenv("DISPATCH_TOKEN", secret)
+    monkeypatch.setenv("DISPATCH_PROBE_ONLY", "1")
+    now = datetime.now(UTC)
+    db = client.app.state.db
+    with db.session.begin() as session:
+        held = Job(kind="notify", reference="held-notice", status="queued", run_after=now - timedelta(minutes=1))
+        probe = Job(kind="scheduler_probe", reference="missed-tick", status="queued", run_after=now + timedelta(minutes=5))
+        session.add_all((held, probe))
+        session.flush()
+        held_id, probe_id = held.id, probe.id
+
+    url = "/api/v1/internal/dispatch"
+    assert client.post(url).status_code == 401
+    headers = {"Authorization": f"Bearer {secret}"}
+    monkeypatch.setenv("DISPATCH_PROBE_ONLY", "true")
+    assert client.post(url, headers=headers).status_code == 503
+    monkeypatch.setenv("DISPATCH_PROBE_ONLY", "1")
+    assert client.post(url, headers=headers).json() == {"claimed": 0}
+    with db.session.begin() as session:
+        delayed = session.get(Job, probe_id)
+        assert delayed.status == "queued" and delayed.attempts == 0
+        delayed.run_after = now - timedelta(minutes=10)
+
+    assert client.post(url, headers=headers).json() == {"claimed": 1}
+    assert client.post(url, headers=headers).json() == {"claimed": 0}
+    with db.session() as session:
+        held, probe = session.get(Job, held_id), session.get(Job, probe_id)
+        assert held.status == "queued" and held.attempts == 0
+        assert probe.status == "done" and probe.attempts == 1

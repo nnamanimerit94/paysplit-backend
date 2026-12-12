@@ -414,4 +414,7 @@ def dispatch(request: Request, authorization: Annotated[str, Header()] = ""):
         raise HTTPException(401)
     if request.app.state.db is None:
         raise HTTPException(503)
-    return {"claimed": drain(request.app.state.db)}
+    try:
+        return {"claimed": drain(request.app.state.db)}
+    except FinanceError as error:
+        raise _public_error(error) from None

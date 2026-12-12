@@ -62,7 +62,7 @@ class Verification:
 
 
 def _request(
-    client: httpx.Client | None, method: str, url: str, **kwargs: Any
+    client: httpx.Client | None, method: str, url: str, *, parse_float=None, http_error=None, **kwargs: Any
 ) -> dict[str, Any]:
     try:
         if client is None:
@@ -73,9 +73,11 @@ def _request(
     except httpx.RequestError:
         raise ProviderError("Provider connection failed") from None
     if not response.is_success:
+        if http_error is not None:
+            raise http_error(response)
         raise ProviderError("Provider request failed", response.status_code)
     try:
-        payload = response.json()
+        payload = response.json() if parse_float is None else response.json(parse_float=parse_float)
     except ValueError:
         raise ProviderError("Invalid provider response") from None
     return _object(payload)

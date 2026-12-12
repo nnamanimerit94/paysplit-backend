@@ -4,19 +4,20 @@ import time
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app import runtime
 from app.config import Settings
 from app.db import Base, Database
-from app.finance import FinanceService
+from app.finance import FinanceError, FinanceService
 from app.hepaid import HePaid
 from app.main import create_app
-from app.models import Beneficiary, CollectionAccount, ProviderEvent, SplitRule, TransferIntent, User, Wallet
+from app.models import Beneficiary, CollectionAccount, Job, Journal, PayIn, ProviderEvent, SplitRule, TransferIntent, User, Wallet
 
 
-def test_hepaid_signed_credit_and_both_provider_movements(monkeypatch):
+def test_hepaid_signed_credit_requires_attributable_funds(monkeypatch):
     app = create_app(Settings(database_url="sqlite://"))
     db: Database = app.state.db
     Base.metadata.create_all(db.engine)
@@ -95,15 +96,30 @@ def test_hepaid_signed_credit_and_both_provider_movements(monkeypatch):
         assert client.post(endpoint, content=body, headers=headers).status_code == 200
         with db.session() as session:
             event = session.scalars(select(ProviderEvent)).one()
-        runtime._provider_event(db, event.id)
-        runtime._provider_event(db, event.id)
+        with pytest.raises(FinanceError, match="deposit_funding_unconfirmed"):
+            runtime._provider_event(db, event.id)
+        with db.session() as session:
+            assert session.scalars(select(PayIn)).first() is None
+            assert session.scalars(select(Journal)).first() is None
+            assert session.scalars(select(Job.kind)).all() == ["provider_event"]
+
+        # Seed a separate synthetic confirmed credit to exercise payout handling.
         service: FinanceService = runtime.finance(db)
+        service.record_pay_in(provider="hepaid", provider_account_id=account_id,
+                              provider_reference="local-confirmed-fixture", amount_kobo=2000,
+                              fee_kobo=30, currency="NGN", received_at=paid_at)
         execution = service.execute(user_id, idempotency_key="fixture-execution")
         with db.session() as session:
             intents = list(session.scalars(select(TransferIntent).where(TransferIntent.execution_id == execution.id)))
-        for intent in intents:
-            runtime._transfer(db, intent.provider_reference, dispatch=True)
-            runtime._transfer(db, intent.provider_reference, dispatch=True)
-        assert len(provider.transfers) == len(provider.credits) == 1
+        savings = next(intent for intent in intents if intent.provider_wallet_reference)
+        bank = next(intent for intent in intents if not intent.provider_wallet_reference)
+        for dispatch in (True, False):
+            with pytest.raises(FinanceError, match="wallet_credit_confirmation_unavailable"):
+                runtime._transfer(db, savings.provider_reference, dispatch=dispatch)
+        runtime._transfer(db, bank.provider_reference, dispatch=True)
+        runtime._transfer(db, bank.provider_reference, dispatch=True)
+        assert len(provider.transfers) == 1
+        assert not provider.credits
         balance = service.balance(user_id)
-        assert (balance["available_kobo"], balance["reserved_kobo"], balance["savings_kobo"]) == (910, 0, 400)
+        assert balance["reserved_kobo"] >= 400
+        assert balance["savings_kobo"] == 0

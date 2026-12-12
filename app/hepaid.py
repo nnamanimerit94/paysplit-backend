@@ -1,6 +1,7 @@
 """Credential-safe preflight for the assessment's HePaid test product."""
 import argparse
 import hmac
+import logging
 import time
 from uuid import uuid4
 import os
@@ -12,12 +13,60 @@ from dotenv import load_dotenv
 from app.providers import ProviderError, VirtualAccount, _integer, _object, _request, _require, _text
 
 TEST_BASE_URL = "https://hepaid-be-dev-14573850302.europe-west1.run.app/v1"
+logger = logging.getLogger(__name__)
+_ERROR_CODES = {
+    "unauthorized", "secret_key_required", "validation_failed", "idempotency_key_required",
+    "idempotency_in_progress", "duplicate_reference", "idempotency_key_reused", "product_disabled",
+    "virtual_accounts_not_available_for_split", "no_gateway_available", "identity_required",
+    "gateway_refused", "rate_limited", "internal_error", "not_found", "insufficient_balance",
+}
+_VALIDATION_FIELD = re.compile(
+    r"(?:reference|accountName|currency|preferredBanks(?:\[\d{1,2}\])?|metadata|amount|narration|"
+    r"customer(?:\.(?:email|name|externalId))?|identity(?:\.(?:number|type))?|"
+    r"identities(?:\[\d{1,2}\](?:\.(?:number|type))?)?)",
+)
+_CORRELATION_VALUE = re.compile(r"(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})")
+
+
+class HePaidHTTPError(ProviderError):
+    def __init__(self, response: httpx.Response):
+        super().__init__("HePaid request failed", response.status_code)
+        payload = None
+        if len(response.content) <= 16_384:
+            try:
+                payload = response.json()
+            except (ValueError, RecursionError):
+                pass
+        error = payload.get("error") if isinstance(payload, dict) else None
+        error = error if isinstance(error, dict) else {}
+        code = error.get("code")
+        details = error.get("details")
+        fields = (
+            sorted(field for field in details if _VALIDATION_FIELD.fullmatch(field))
+            if isinstance(details, dict) else []
+        )
+        self.response_body = {
+            "code": code if isinstance(code, str) and code in _ERROR_CODES else None,
+            "validation_fields": fields,
+        }
+        self.correlation_ids = {}
+        for name in ("x-request-id", "x-correlation-id", "x-trace-id", "x-cloud-trace-context"):
+            value = response.headers.get(name, "")
+            if name == "x-cloud-trace-context":
+                value = value.split("/", 1)[0]
+            if _CORRELATION_VALUE.fullmatch(value):
+                self.correlation_ids[name] = value
+        logger.warning(
+            "HePaid HTTP failure status=%s body=%s correlation_ids=%s",
+            self.status_code, self.response_body, self.correlation_ids,
+        )
 
 
 def verify_test_product(secret: str, *, client: httpx.Client | None = None) -> None:
     if not re.fullmatch(r"hp_test_sk_[A-Za-z0-9_-]+", secret):
         raise ProviderError("HePaid test secret required")
-    payload = _request(client, "GET", f"{TEST_BASE_URL}/product", headers={"Authorization": f"Bearer {secret}"})
+    payload = _request(client, "GET", f"{TEST_BASE_URL}/product",
+                       headers={"Authorization": f"Bearer {secret}"}, http_error=HePaidHTTPError)
     if payload.get("success") is not True:
         raise ProviderError("HePaid rejected the product check")
     product = _object(payload.get("data"))
@@ -55,7 +104,8 @@ class HePaid:
             if not key:
                 raise ProviderError("HePaid write requires an idempotency key")
             headers["Idempotency-Key"] = key
-        payload = _request(self.client, method, TEST_BASE_URL + path, headers=headers, **kwargs)
+        payload = _request(self.client, method, TEST_BASE_URL + path, headers=headers,
+                           http_error=HePaidHTTPError, **kwargs)
         if payload.get("success") is not True:
             raise ProviderError("HePaid operation rejected")
         return payload.get("data")

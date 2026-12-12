@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -55,6 +55,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 for issue in error.errors()
             ]},
         )
+
+    @app.get("/", tags=["system"], response_class=HTMLResponse, summary="PaySplit API links")
+    def index():
+        return """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PaySplit API</title>
+</head>
+<body>
+  <main>
+    <h1>PaySplit API</h1>
+    <nav aria-label="API resources">
+      <ul>
+        <li><a href="/docs">API documentation</a></li>
+        <li><a href="/health">Service health</a></li>
+        <li><a href="/ready">Database readiness</a></li>
+      </ul>
+    </nav>
+  </main>
+</body>
+</html>"""
 
     @app.get("/health", tags=["system"])
     def health():
